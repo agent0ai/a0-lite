@@ -107,6 +107,7 @@ Binding for every change. Update this list as the project learns; never weaken i
 14. A process keeps its own settings. It reads the settings once, when it starts, and holds them in memory. A change applies to the process that made it and is saved to disk; every other running process keeps what it has until it starts again. Nothing reaches into the settings of another instance.
 15. Everyone owns its concepts. Layers run top to bottom: kernel, `core/`, `extensions/`, bundled plugins, third-party plugins. A concept lives whole in the module that owns it; no module holds one it does not own, and none that belongs further down. A module offers extensible places, such as rows above the input box; whoever fills one owns what it puts there.
 16. Nothing unused. What nothing uses goes: code, entries, settings, docs. Nothing is kept for later. The exception is a function that exists to be extended.
+17. One chat per process. A process holds one conversation, in its own memory. Whoever needs several starts a process for each, as ACP does, so a faulty plugin breaks one chat only.
 
 ## Architecture
 
@@ -120,7 +121,7 @@ Binding for every change. Update this list as the project learns; never weaken i
 | `a0lite/extensions/` | Bundled extensions, what A0 Lite always does: input box, chats, models, the agent, its tools, sessions, trust, plugin management, commands |
 | `a0lite/skills/` | Built-in skills: `a0lite_docs`, what the agent reads to control and extend A0 Lite |
 | `a0lite/prompts/` | `system.md`, the base of the system prompt, `compaction.md`, the request for a summary, `steer.md`, what goes around a message that joins a running turn, and `tools.md`, how a model without function calling is told to call tools |
-| `a0lite/plugins/` | The plugin contract and the bundled plugins in `plugins/a0lite/`: `acp`, `codex`, `goal`, `transcript`, `image`, `status`, `update` |
+| `a0lite/plugins/` | The plugin contract and the bundled plugins in `plugins/a0lite/`: `acp`, `codex`, `goal`, `transcript`, `image`, `update` |
 | `a0lite/config.json` | The bundled config, the furthest level of the hierarchy: provider presets |
 | `tests/` | Kernel contract tests, standard library only |
 | `install.sh` | Installer, also what an update runs |

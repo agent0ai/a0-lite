@@ -7,12 +7,18 @@ from pathlib import Path
 from core.commands import command
 from core.extensions import Call, after
 
-from . import agent, commands
+from . import agent, commands, header
+from .statusline import Item
 
 
 @after("extensions.agent.sections", order=-1)  # ahead of what depends on it
 def prompt(call: Call) -> None:
     call.result["cwd"] = f"Your working directory, where your shell starts: {Path.cwd()}"
+
+
+@after("extensions.statusline.items", order=-5)
+def item(call: Call) -> None:
+    call.result["cwd"] = Item(header.short(Path.cwd()), "Working directory")
 
 
 @command("cwd", "Show the working directory, or move the session to another: cwd [path]")

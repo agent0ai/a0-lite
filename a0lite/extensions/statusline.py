@@ -1,15 +1,12 @@
 """The status line: short items above the input box, and `/statusline` to choose and order them."""
 
-import time
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from core import config, ui
 from core.commands import command
 from core.extensions import Call, after, before, extensible
 
-from extensions import cache, compact, header, wait
-from extensions import input as box
+from . import input as box
 
 LINE = ""  # stands for the line in the dialog: what is under it is not shown
 draft: list[str] | None = None  # the dialog's rows while it is open: the status shows them as they would be saved
@@ -28,15 +25,8 @@ class Item:
 
 @extensible
 def items() -> dict[str, Item]:
-    """All status items by name: here what the bundled extensions have to show. Extensions add theirs to the result."""
-    model = config.load().get("model", "").rpartition("/")[2]
-    return {
-        "cwd": Item(header.short(Path.cwd()), "Working directory"),
-        "model": Item(model and "✻ " + model, "Model"),
-        "context": Item("⊞ " + compact.short(compact.size()), "Context size"),
-        "wait": Item(f"⏳ {max(1, round((wait.until - time.time()) / 60))}m" if wait.timer else "", "Wait"),
-        "cache": Item(f"↺ {100 * cache.cached // cache.known}%" if cache.known else "", "Cache hits", off=True),
-    }
+    """All status items by name: here none. Extensions add theirs to the result, each what it has to show."""
+    return {}
 
 
 @extensible
@@ -79,7 +69,7 @@ def ask(call: Call) -> None:
 @after("extensions.input.above")
 def draw(call: Call) -> None:
     """The status line right above the box: muted, the first character of an item, its mark, in highlight."""
-    mark, hint = ui.COLORS["highlight"], box.STYLE["hint"]
+    mark, hint = ui.COLORS["highlight"], box.style("hint")
     for row in pack(bar, call.args[0].width):
         call.result.append("  ".join(f"\x1b[{mark}m{text[:1]}\x1b[39;{hint}m{text[1:]}\x1b[22m" for text in row))
 
@@ -89,7 +79,7 @@ def choices(rows: list[str]) -> list[tuple[str, str]]:
     all = items()
     titles = {name: all[name].title or name for name in rows if name}
     width = max(map(len, titles.values()))
-    line = f"\x1b[{box.STYLE['hint']}m{' off below '.center(width + 7, '─')}\x1b[22m"  # muted: it is not an item
+    line = f"\x1b[{box.style('hint')}m{' off below '.center(width + 7, '─')}\x1b[22m"  # muted: it is not an item
     return [
         (f"{titles[name]:<{width}}  ‹ {at + 1} ›" if at < rows.index(LINE) else titles[name] if name else line, "")
         for at, name in enumerate(rows)

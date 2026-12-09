@@ -8,10 +8,11 @@ import asyncio
 
 from core import config, kernel, ui
 from core.commands import command
-from core.extensions import Call, after, before, extensible
+from core.extensions import Call, after, extensible
 
 from extensions import agent, chat, session, steer, wait
 from extensions import input as box
+from extensions.statusline import Item
 
 RESTS = {"pause": "paused", "finish": "finished", "fail": "failed"}  # what the agent or the user ends the work with
 WORDS = (*RESTS, "resume", "clear", "edit")  # the whole argument is one of them, or it is the text of a goal
@@ -62,23 +63,18 @@ def ask() -> None:
     steer.start(kernel.answer(config.prompt("goal").replace("{goal}", goal()["text"])))
 
 
-@before("core.kernel.message")
+@after("extensions.agent.turn")
 def watch(call: Call) -> None:
-    """A turn that is interrupted pauses the goal; one that ends is followed by the next round."""
-    if kernel.turn is asyncio.current_task():
-        kernel.turn.add_done_callback(lambda turn: goal().get("state") == "active" and (put("paused") if turn.cancelled() else ask()))
+    """A turn that is interrupted or fails pauses the goal: it would fail the same way. One that ends well is followed by the next round."""
+    if goal().get("state") != "active":
+        return
+    if call.exception:
+        return put("paused")
+    asyncio.current_task().add_done_callback(lambda turn: goal().get("state") == "active" and (put("paused") if turn.cancelled() else ask()))
 
 
-@after("core.kernel.message")
-def failed(call: Call) -> None:
-    if call.exception and goal().get("state") == "active":  # no round after an error: it would fail the same way
-        put("paused")
-
-
-@after("plugins.a0lite.status.extensions.statusline.items", order=1)  # behind the title
+@after("extensions.statusline.items", order=1)  # behind the title
 def show(call: Call) -> None:
-    from plugins.a0lite.status.extensions.statusline import Item  # there when this runs: it is that plugin's function
-
     text, state = goal().get("text", ""), goal().get("state", "")
     short = " ".join(text.split())[:30] + "…" * (len(text) > 30)
     call.result["goal"] = Item(text and f"◎ {short}" + f" ({state})" * (state != "active"), "Goal")

@@ -127,14 +127,6 @@ def set_env(name: str, value: str) -> None:
 
 
 @extensible
-def trust(project: Path, trusted: bool) -> None:
-    """Keep the user's answer about a project folder in `~/.a0lite/trust.json`, where the folder cannot write it itself."""
-    file = paths.HOME / "trust.json"
-    known = json.loads(file.read_text(encoding="utf-8")) if file.is_file() else {}
-    write(file, json.dumps({**known, str(project): trusted}, indent=2) + "\n")
-
-
-@extensible
 def prompt(name: str) -> str:
     """The text of `prompts/<name>.md` of the closest config root that has it, else of the plugin that brings it."""
     from core import plugins  # here, as it is built on this module

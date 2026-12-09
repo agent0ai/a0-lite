@@ -9,14 +9,13 @@ received. The line is written once, when the response ends, with how it ended.
 import asyncio
 import shutil
 import time
-from dataclasses import dataclass, field
-from typing import Any
 
 from core import config, ui
 from core.extensions import UNSET, Call, after, before, extensible
 
-from . import markdown
+from . import markdown, tools
 from . import input as box
+from .tools import Step
 
 SHINE = (3, 12, 10)  # of the light that runs over what the model does now: characters from its middle to its edge,
 # characters it moves in a second, and characters of rest between two runs
@@ -29,16 +28,6 @@ ENDS = {  # how a response ended, and with "Paused" where one stands still
 BEAT = 1.6  # seconds of a heartbeat, the glow of a running step: two beats in its first half, then rest
 ICONS = {True: ("⬢", "success"), False: ("⬢", "error"), None: ("⬢", "blue")}  # how a step ended; None: it goes on
 SLOW = 10  # seconds from which a step's time is shown
-
-
-@dataclass(eq=False)
-class Step:
-    text: str
-    tool: str = ""  # the name of the tool whose call it is
-    ok: bool | None = None
-    began: float = field(default_factory=time.monotonic)
-    took: float | None = None  # seconds, once it ended
-    _extras: dict[str, Any] = field(default_factory=dict)  # free space for extensions
 
 
 steps: list[Step] = []  # the ones that run
@@ -236,11 +225,10 @@ def say(text: str) -> None:
 
 
 @extensible
-def start(text: str, tool: str = "") -> Step:
-    """Add a running step, of a tool's call. Its text is shown on one line: control characters dropped, white space collapsed."""
-    steps.append(step := Step(" ".join("".join(char for char in text if char.isprintable() or char.isspace()).split()), tool))
+def start(step: Step) -> None:
+    """A step runs from now on."""
+    steps.append(step)
     update()
-    return step
 
 
 @extensible
@@ -262,7 +250,6 @@ def bracket(at: int) -> str:
 @extensible
 def finish(step: Step, ok: bool | None) -> None:
     """A step ended, well or not, and is written; with None it is left going on."""
-    step.ok, step.took = ok, time.monotonic() - step.began
     steps.remove(step)
     put([bracket(together[1]) + row(step, width())], "step")
     together[1] += 1
@@ -276,9 +263,31 @@ def end(outcome: str = "Done") -> None:
         return
     state("")
     ticker.cancel()
+    for step in steps[:]:  # cut short
+        tools.finish(step, False)
     ticker = None
     if partial:  # a reply that was cut off stays as far as it came
         say("")
-    for step in steps[:]:  # cut short
-        finish(step, False)
     put([line(outcome, final=True)], "other")
+
+
+@before("extensions.agent.turn", order=1000)  # behind all that may refuse the turn
+def began(call: Call) -> None:
+    begin()
+
+
+@after("extensions.agent.turn", order=-1)  # ahead of what writes behind the response
+def ended(call: Call) -> None:
+    failed = "Interrupted" if isinstance(call.exception, asyncio.CancelledError) else "Failed"
+    end(failed if call.exception else "Done")
+
+
+@after("extensions.tools.start")
+def started(call: Call) -> None:
+    if ticker:
+        start(call.result)
+
+
+SHOWN = {"agent.state": state, "agent.stream": stream, "agent.count": count, "agent.say": say, "tools.group": group, "tools.finish": finish}
+for target, show in SHOWN.items():  # what the agent and its tools tell is shown, of a response that began
+    after(f"extensions.{target}")(lambda call, show=show: ticker and show(*call.args, **call.kwargs))

@@ -1,28 +1,33 @@
-"""Extension system: any @extensible function can be extended before and after its call.
+"""Extension system: any @extensible function can be extended before, after and around its call.
 
     @after("core.commands.list_commands")
     def my_extension(call): ...
 
-@before extensions run ahead of the original function, @after extensions behind it.
-Within each side the lower `order` runs first.
+    @wrap("extensions.llm.send")
+    async def locked(call, proceed):
+        async with lock:
+            return await proceed()
+
+@before extensions run ahead of the original function, @after extensions behind it, @wrap extensions around all of that.
+Within each kind the lower `order` runs first.
 """
 
+import asyncio
 import importlib
 import inspect
 import sys
 import types
 from dataclasses import dataclass, field
-from functools import wraps
+from functools import partial, wraps
 from pathlib import Path
 from typing import Any, Callable
-
-from core import paths
 
 UNSET: Any = object()  # Call.result until the original function or an extension sets it
 
 Registry = dict[str, list[tuple[int, Callable]]]  # target -> [(order, extension)] sorted by order
 _before: Registry = {}
 _after: Registry = {}
+_wrap: Registry = {}
 
 
 @dataclass
@@ -33,7 +38,7 @@ class Call:
     args: tuple  # change before the call to alter its input
     kwargs: dict
     result: Any = UNSET  # set before the call to skip the original; change after it to alter the output
-    exception: BaseException | None = None  # set to raise it; clear after the call to swallow it
+    exception: BaseException | None = None  # what the original raised, a cancellation too; set to raise it, clear after the call to swallow it
     _extras: dict[str, Any] = field(default_factory=dict)  # free space for extensions, lives for this call
 
 
@@ -57,8 +62,16 @@ def after(target: str, order: int = 0):
     return _extend(_after, target, order)
 
 
+def wrap(target: str, order: int = 0):
+    """Run the decorated `function(call, proceed)` around the @extensible function and its other extensions.
+
+    `proceed()` runs them and returns or raises as the call would; what the function returns or raises is how the call ends.
+    """
+    return _extend(_wrap, target, order)
+
+
 def extensible(func: Callable) -> Callable:
-    """Let extensions run around `func`. Async functions also accept async extensions."""
+    """Let extensions run around `func`. Async functions also accept async extensions, and their wraps are async."""
     target = f"{func.__module__}.{func.__qualname__}".replace(".<locals>", "")
 
     def check(call: Call) -> Any:
@@ -69,34 +82,48 @@ def extensible(func: Callable) -> Callable:
     @wraps(func)
     def sync_wrapper(*args, **kwargs):
         call = Call(func, args, kwargs)
-        for _, ext in _before.get(target, ()):
-            ext(call)
-        check(call)
-        if call.result is UNSET:
-            try:
-                call.result = func(*call.args, **call.kwargs)
-            except Exception as e:
-                call.exception = e
-        for _, ext in _after.get(target, ()):
-            ext(call)
-        return check(call)
+
+        def run() -> Any:
+            call.result, call.exception = UNSET, None  # anew, for a wrap that proceeds again
+            for _, ext in _before.get(target, ()):
+                ext(call)
+            check(call)
+            if call.result is UNSET:
+                try:
+                    call.result = func(*call.args, **call.kwargs)
+                except Exception as e:
+                    call.exception = e
+            for _, ext in _after.get(target, ()):
+                ext(call)
+            return check(call)
+
+        for _, ext in reversed(_wrap.get(target, ())):  # the lowest order is the outermost
+            run = partial(ext, call, run)
+        return run()
 
     @wraps(func)
     async def async_wrapper(*args, **kwargs):
         call = Call(func, args, kwargs)
-        for _, ext in _before.get(target, ()):
-            if inspect.isawaitable(pending := ext(call)):
-                await pending
-        check(call)
-        if call.result is UNSET:
-            try:
-                call.result = await func(*call.args, **call.kwargs)
-            except Exception as e:
-                call.exception = e
-        for _, ext in _after.get(target, ()):
-            if inspect.isawaitable(pending := ext(call)):
-                await pending
-        return check(call)
+
+        async def run() -> Any:
+            call.result, call.exception = UNSET, None  # anew, for a wrap that proceeds again
+            for _, ext in _before.get(target, ()):
+                if inspect.isawaitable(pending := ext(call)):
+                    await pending
+            check(call)
+            if call.result is UNSET:
+                try:
+                    call.result = await func(*call.args, **call.kwargs)
+                except (Exception, asyncio.CancelledError) as e:  # an interruption too: what runs behind sees how the call ended
+                    call.exception = e
+            for _, ext in _after.get(target, ()):
+                if inspect.isawaitable(pending := ext(call)):
+                    await pending
+            return check(call)
+
+        for _, ext in reversed(_wrap.get(target, ())):  # the lowest order is the outermost
+            run = partial(ext, call, run)
+        return await run()
 
     return async_wrapper if inspect.iscoroutinefunction(func) else sync_wrapper
 
@@ -105,24 +132,30 @@ def package(name: str, folders: list[Path]) -> None:
     """Make `name` importable as a package whose modules are looked for in these folders, the first that has one."""
     module = sys.modules[name] = types.ModuleType(name)
     module.__path__ = [str(folder) for folder in folders]
+    parent, _, child = name.rpartition(".")
+    if parent:
+        setattr(sys.modules[parent], child, module)  # so `import a.b` gives an `a` that has `b`
 
 
 def load() -> None:
     """Import every extension module of the hierarchy once; each registers itself via @before / @after."""
-    from core import plugins  # here, as it is built on this module
+    from core import paths, plugins  # here, as they are built on this module
 
     package("extensions", [root / "extensions" for root in paths.roots()])  # one namespace across all roots
     package("plugins", [])
     packages = ["extensions"]
     plugins.loaded[:] = plugins.enabled()
     for plugin in plugins.loaded:  # one folder each: a plugin is never mixed from several roots
-        name = "plugins." + plugin.name.replace("/", ".")
-        package(name.rpartition(".")[0], [])
-        package(name, [plugin.path])
-        packages += [f"{name}.extensions"] * (plugin.path / "extensions").is_dir()
+        author, repo = plugin.name.split("/")
+        if not hasattr(sys.modules["plugins"], author):
+            package(f"plugins.{author}", [])
+        package(f"plugins.{author}.{repo}", [plugin.path])
+        if (plugin.path / "extensions").is_dir():
+            packages.append(f"plugins.{author}.{repo}.extensions")
     for name in packages:
         folders = importlib.import_module(name).__path__
-        for stem in dict.fromkeys(f.stem for d in reversed(folders) for f in sorted(Path(d).glob("[!_]*.py"))):
+        files = [file for folder in reversed(folders) for file in sorted(Path(folder).glob("[!_]*.py"))]  # the furthest root first
+        for stem in dict.fromkeys(file.stem for file in files):  # each name once: the import finds the closest file
             try:
                 importlib.import_module(f"{name}.{stem}")
             except Exception as e:

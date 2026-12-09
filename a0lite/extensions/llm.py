@@ -124,11 +124,16 @@ async def events(provider: Provider, path: str, body: dict):
         yield event
 
 
+def plain(messages: list[dict]) -> list[dict]:
+    """The messages without their `_extras`, which is the extensions' own and no provider's."""
+    return [{key: value for key, value in message.items() if key != "_extras"} for message in messages]
+
+
 async def chat_completions(provider: Provider, model: str, messages: list[dict], on_text, tools) -> dict:
     """`POST /chat/completions`, streamed."""
     usage.clear()
     counted = {"stream": True, "stream_options": {"include_usage": True}}
-    body = {"model": model, "messages": messages, **counted, **({"tools": tools} if tools else {}), **provider.body}
+    body = {"model": model, "messages": plain(messages), **counted, **({"tools": tools} if tools else {}), **provider.body}
     reply = {"role": "assistant", "content": ""}
     async for event in events(provider, "/chat/completions", body):
         if error := event.get("error"):

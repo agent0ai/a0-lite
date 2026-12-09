@@ -1,13 +1,12 @@
-"""Tools: what the model can call. An extension adds one with `@tool`; every call is a step of the progress shown."""
+"""Tools: what the model can call. An extension adds one with `@tool`; every call is a step, which begins and ends."""
 
 import asyncio
 import json
+import time
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
 from core.extensions import after, extensible
-
-from . import progress
 
 LIMIT = 20_000  # characters of a result the model gets; of more, the start and the end
 INTERRUPTED = "[Interrupted by the user]"  # ends the result of a call that was cut off, behind what it had so far
@@ -19,6 +18,18 @@ class Result:
 
     text: str  # for the model
     ok: bool | None = True  # False: it failed; None: it goes on, such as a command still running
+    _extras: dict[str, Any] = field(default_factory=dict)  # free space for extensions
+
+
+@dataclass(eq=False)
+class Step:
+    """One call of a tool as it is shown and told: running, then ended."""
+
+    text: str  # the call in a few words, on one line
+    tool: str = ""  # the name of the tool whose call it is
+    ok: bool | None = None
+    began: float = field(default_factory=time.monotonic)
+    took: float | None = None  # seconds, once it ended
     _extras: dict[str, Any] = field(default_factory=dict)  # free space for extensions
 
 
@@ -71,8 +82,25 @@ def shorten(text: str) -> str:
 
 
 @extensible
+def group(count: int) -> None:
+    """The next `count` steps run at the same time, as the calls of one answer do. Nothing here: whoever shows steps extends it."""
+
+
+@extensible
+def start(text: str, tool: str = "") -> Step:
+    """A step of that tool begins. Its text is one line: control characters dropped, white space collapsed."""
+    return Step(" ".join("".join(char for char in text if char.isprintable() or char.isspace()).split()), tool)
+
+
+@extensible
+def finish(step: Step, ok: bool | None) -> None:
+    """A step ended, well or not; with None it is left going on."""
+    step.ok, step.took = ok, time.monotonic() - step.began
+
+
+@extensible
 async def run(call: dict) -> str:
-    """Run one tool call of the model as a step of the progress shown; the result as text, also when it failed.
+    """Run one tool call of the model as a step; the result as text, also when it failed.
 
     Cancelled, it still returns: what the tool raised the CancelledError with, its output so far, and INTERRUPTED.
     """
@@ -81,12 +109,12 @@ async def run(call: dict) -> str:
         if name not in tools:
             raise LookupError(f"Unknown tool {name!r}. The tools are: {', '.join(tools)}")
         arguments = json.loads(call["function"]["arguments"] or "{}")
-        step = progress.start(title(name, arguments), name)
+        step = start(title(name, arguments), name)
         result = await tools[name].run(**arguments)
     except asyncio.CancelledError as e:
         result = Result("\n".join([*filter(None, e.args), INTERRUPTED]), False)
     except Exception as e:
         result = Result(f"Error: {e}", False)
     result = result if isinstance(result, Result) else Result(result)
-    progress.finish(step or progress.start(name or "?"), result.ok)
+    finish(step or start(name or "?"), result.ok)
     return shorten(result.text)

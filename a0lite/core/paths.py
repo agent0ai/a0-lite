@@ -5,6 +5,8 @@ import shutil
 import sys
 from pathlib import Path
 
+from core.extensions import extensible
+
 ROOT = Path(__file__).resolve().parent.parent  # the installation: the folder of core and the bundled extensions
 HOME = Path.home() / ".a0lite"  # the installation, chats and sessions, and in `config` all config that is the user's own
 
@@ -32,7 +34,7 @@ def personal(folder: Path = Path("/")) -> Path:
 def projects(cwd: Path | None = None) -> list[Path]:
     """The folders from CWD upwards that bring a `.a0lite` or an `AGENTS.md` of their own, closest first."""
     cwd = cwd or Path.cwd()
-    return [d for d in (cwd, *cwd.parents) if (d / "AGENTS.md").is_file() or d / ".a0lite" != HOME and (d / ".a0lite").is_dir()]
+    return [d for d in (cwd, *cwd.parents) if (d / "AGENTS.md").is_file() or (d / ".a0lite" != HOME and (d / ".a0lite").is_dir())]
 
 
 def trust(project: Path) -> bool | None:
@@ -41,6 +43,16 @@ def trust(project: Path) -> bool | None:
         return json.loads((HOME / "trust.json").read_text(encoding="utf-8")).get(str(project))
     except (OSError, ValueError):
         return None
+
+
+@extensible
+def set_trust(project: Path, trusted: bool) -> None:
+    """Keep the user's answer about a project folder in `~/.a0lite/trust.json`, where the folder cannot write it itself."""
+    from core import config  # here, as it is built on this module
+
+    file = HOME / "trust.json"
+    known = json.loads(file.read_text(encoding="utf-8")) if file.is_file() else {}
+    config.write(file, json.dumps({**known, str(project): trusted}, indent=2) + "\n")
 
 
 def roots(cwd: Path | None = None) -> list[Path]:

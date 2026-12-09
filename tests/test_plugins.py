@@ -61,6 +61,7 @@ class PluginsTest(unittest.IsolatedAsyncioTestCase):
         self.enterContext(mock.patch.dict(os.environ))
         self.addCleanup(extensions._before.clear)
         self.addCleanup(extensions._after.clear)
+        self.addCleanup(extensions._wrap.clear)
         self.addCleanup(os.chdir, os.getcwd())
         (self.cwd / ".a0lite").mkdir(parents=True)
         paths.personal().mkdir(parents=True)
@@ -116,7 +117,7 @@ class PluginsTest(unittest.IsolatedAsyncioTestCase):
         manager.switch("a0lite/goal", True)
         self.assertEqual(json.loads(saved.read_text())["plugins"], {})
 
-        config.trust(self.cwd, True)
+        paths.set_trust(self.cwd, True)
         manager.switch("acme/tools", False)  # for this project only, kept outside of it
         self.assertEqual(json.loads((paths.personal(self.cwd) / "config.json").read_text()), {"plugins": {"acme/tools": False}})
         manager.switch("acme/tools", True)

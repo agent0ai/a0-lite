@@ -5,10 +5,11 @@ import os
 
 from core import config, ui
 from core.commands import command
-from core.extensions import extensible
+from core.extensions import Call, after, extensible
 
 from . import agent, llm
 from .input import Box, asking, draw, run
+from .statusline import Item
 
 
 def choice(label: str, choices: list[tuple[str, str]], current: str | None) -> Box:
@@ -89,3 +90,9 @@ async def model(args: str) -> None:
         return None
     config.save({"model": id})
     agent.note(f"/model {id}", f"Model changed to {id}")
+
+
+@after("extensions.statusline.items", order=-4)
+def item(call: Call) -> None:
+    model = config.load().get("model", "").rpartition("/")[2]
+    call.result["model"] = Item(model and "✻ " + model, "Model")

@@ -1,6 +1,6 @@
 """Trust: the `.a0lite` and the AGENTS.md of a project folder are used only after the user said so."""
 
-from core import config, paths, ui
+from core import paths, ui
 from core.commands import command
 from core.extensions import UNSET, Call, before
 
@@ -20,7 +20,7 @@ async def ask(call: Call) -> None:
     choices = [("trust", "Use their instructions, extensions, skills and settings"), ("skip", "Go on without them")]
     answer = await box.run(box.Box(label=label, choices=choices))
     for project in new if answer else ():  # left without an answer: asked again next time
-        config.trust(project, answer == "trust")
+        paths.set_trust(project, answer == "trust")
     if answer == "trust":
         commands.reload(" ".join(argv))  # what was asked for starts again, with the folders in use
 
@@ -30,7 +30,7 @@ def trust(args: str) -> None:
     if not (projects := paths.projects()):
         raise LookupError("No .a0lite or AGENTS.md here or in a folder above")
     for project in projects:
-        config.trust(project, args != "off")
+        paths.set_trust(project, args != "off")
         ui.write(f"{'Not trusted' if args == 'off' else 'Trusted'}: {project}")
     if box.boxes:  # in a session: it starts again with what changed
         commands.reload("")

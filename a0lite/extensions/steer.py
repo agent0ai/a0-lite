@@ -12,7 +12,7 @@ from core import config, kernel
 from core.commands import command
 from core.extensions import Call, after, before, extensible
 
-from . import chat, progress, session
+from . import agent, chat, session
 from . import input as box
 
 waiting: list[str] = []  # join the turn behind its next tool calls
@@ -39,7 +39,7 @@ async def join(call: Call) -> None:
     The model gets each inside `prompts/steer.md`, which tells it to go on with its work afterwards.
     A paused turn is held here until it may go on, where it has more to do or messages wait."""
     if paused and (call.args[0] or waiting):
-        progress.state("Paused")
+        agent.state("Paused")
         await paused.wait()
     for text in (texts := take(waiting)):
         box.echo(text)
@@ -168,11 +168,11 @@ def interrupt(target: box.Box, key: str) -> bool:
     return True
 
 
-@after("core.kernel.message", order=1000)
+@after("extensions.agent.turn", order=1000)
 def follow(call: Call) -> None:
     """A turn that ended well is followed by what waits: a message that came too late to join it, or the next queued one."""
     if call.exception is None:
-        kernel.turn.add_done_callback(lambda turn: (waiting or queued) and start(send("\n\n".join(take(waiting)) or queued.pop(0))))
+        asyncio.current_task().add_done_callback(lambda turn: (waiting or queued) and start(send("\n\n".join(take(waiting)) or queued.pop(0))))
 
 
 @after("extensions.chat.new")

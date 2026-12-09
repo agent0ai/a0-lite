@@ -1,7 +1,0 @@
-{
-  "name": "a0lite/status",
-  "title": "Status line",
-  "description": "The status line above the input box; /statusline chooses and orders its items, /title names the chat",
-  "version": "0.1.0",
-  "a0lite": ">=0.1"
-}

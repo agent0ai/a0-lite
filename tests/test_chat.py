@@ -21,6 +21,7 @@ class ChatTest(unittest.TestCase):
         self.enterContext(mock.patch.dict(sys.modules))
         self.addCleanup(extensions._before.clear)
         self.addCleanup(extensions._after.clear)
+        self.addCleanup(extensions._wrap.clear)
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(self.home)
         extensions.load()

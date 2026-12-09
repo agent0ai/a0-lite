@@ -16,8 +16,8 @@ import sys
 import core
 from core import config, kernel, paths
 from core.commands import command
-from core.extensions import Call, before, extensible
-from extensions import chat, llm, progress, session
+from core.extensions import Call, after, before, extensible
+from extensions import chat, llm, session
 from extensions import input as box
 
 VERSION = 1  # of the protocol
@@ -119,31 +119,30 @@ async def strict(call: Call) -> None:
 
 
 @before("extensions.progress.begin")
-@before("extensions.progress.say")
 def unseen(call: Call) -> None:
     if client:  # no terminal shows the turn: the client is told of it as it happens
         call.result = None
 
 
-@before("extensions.progress.stream")
+@after("extensions.agent.stream")
 def streamed(call: Call) -> None:
     if client:
-        call.result = say(call.args[0])
+        say(call.args[0])
 
 
-@before("extensions.progress.start")
+@after("extensions.tools.start")
 def started(call: Call) -> None:
     if client:
-        call.result = step = progress.Step(call.args[0])
+        step = call.result
         step._extras["acp.id"] = str(next(numbers))
         update("tool_call", toolCallId=step._extras["acp.id"], title=step.text, status="in_progress")
 
 
-@before("extensions.progress.finish")
+@after("extensions.tools.finish")
 def finished(call: Call) -> None:
     if client:
         step, ok = call.args
-        call.result = update("tool_call_update", toolCallId=step._extras["acp.id"], title=step.text, status="failed" if ok is False else "completed")
+        update("tool_call_update", toolCallId=step._extras["acp.id"], title=step.text, status="failed" if ok is False else "completed")
 
 
 async def lines() -> asyncio.StreamReader:

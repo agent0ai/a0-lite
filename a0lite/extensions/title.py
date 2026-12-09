@@ -4,13 +4,12 @@ from core import ui
 from core.commands import command
 from core.extensions import Call, after
 
-from extensions import agent, chat
-from extensions.input import Box, asking, run
-
+from . import agent, chat
+from .input import Box, asking, run
 from .statusline import Item
 
 
-@after("plugins.a0lite.status.extensions.statusline.items")
+@after("extensions.statusline.items")
 def show_title(call: Call) -> None:
     name = chat.meta.get("title", "")
     call.result["title"] = Item(name and f"T {name}", "Chat title")

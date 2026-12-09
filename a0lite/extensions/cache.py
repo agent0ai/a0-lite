@@ -4,6 +4,7 @@ from core.extensions import Call, after
 
 from . import llm
 from .compact import short
+from .statusline import Item
 
 seen = 0  # tokens of the last request: what the provider can have cached when the next one comes, a reply is not
 known = cached = 0  # over the conversation: the tokens that were seen before, and those of them that came from the cache
@@ -41,3 +42,8 @@ def report(call: Call) -> None:
         call.result += ["", "Prompt cache hits, of the tokens the provider had seen before:"]
         for name, (of, hit) in ("Last request", last), ("Conversation", (known, cached)):
             call.result.append(f"{name}  {100 * hit // of:>3}% {short(hit)} of {short(of)}")
+
+
+@after("extensions.statusline.items", order=-1)
+def item(call: Call) -> None:
+    call.result["cache"] = Item(f"↺ {100 * cached // known}%" if known else "", "Cache hits", off=True)

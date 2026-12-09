@@ -26,9 +26,6 @@ VALID = 15 * 60  # seconds a code to sign in with can be used
 ACCESS, REFRESH = "CODEX_ACCESS_TOKEN", "CODEX_REFRESH_TOKEN"
 SIGN_IN = "Not signed in to ChatGPT. Run /provider and choose it again."
 
-thoughts: dict[str, list[dict]] = {}  # id of a reply's first tool call -> the reasoning ahead of it, sent back with it
-
-
 def post(url: str, values: dict, form: bool = False) -> dict:
     """The JSON answer to values posted as JSON or as a form; blocks."""
     data = urllib.parse.urlencode(values) if form else json.dumps(values)
@@ -98,7 +95,7 @@ def preset(call: Call) -> None:
 @after("extensions.model.choose_provider")
 async def sign_in(call: Call) -> None:
     """Choosing the provider in the dialog signs in, unless the user keeps a sign-in that is there."""
-    if not call.result or llm.providers()[call.result].api != "codex":
+    if call.exception or not call.result or llm.providers()[call.result].api != "codex":
         return
     answer = "again"
     if config.env().get(REFRESH):
@@ -147,8 +144,7 @@ def items(messages: list[dict]) -> list[dict]:
     found = []
     for message in messages:
         role, content, calls = message["role"], message.get("content") or "", message.get("tool_calls") or []
-        if calls:
-            found += thoughts.get(calls[0]["id"], [])
+        found += message.get("_extras", {}).get("codex.reasoning", [])  # ahead of the calls it led to
         if role == "tool":
             found.append({"type": "function_call_output", "call_id": message["tool_call_id"], "output": content})
         elif role != "system" and content:
@@ -186,7 +182,7 @@ async def responses(provider: llm.Provider, model: str, messages: list[dict], on
             llm.usage.update(zip(("prompt_tokens", "completion_tokens", "total_tokens"), tokens))
             llm.usage["prompt_tokens_details"] = counted.get("input_tokens_details")
     if reasoning and "tool_calls" in reply:
-        thoughts[reply["tool_calls"][0]["id"]] = reasoning
+        reply["_extras"] = {"codex.reasoning": reasoning}
     return reply
 
 

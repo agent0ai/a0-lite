@@ -56,6 +56,7 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         self.enterContext(mock.patch.dict(sys.modules))
         self.addCleanup(extensions._before.clear)
         self.addCleanup(extensions._after.clear)
+        self.addCleanup(extensions._wrap.clear)
         self.addCleanup(os.chdir, os.getcwd())
         paths.personal().mkdir(parents=True)
         os.chdir(self.home)
@@ -86,7 +87,7 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
             self.config.save({"model": model})
             self.agent.messages.clear()
             self.written.clear()
-            await self.agent.reply(mock.Mock(args=["go"]))
+            await self.agent.turn("go")
             system, user, call, result, answer = self.agent.messages
             self.assertEqual(json.loads(call["tool_calls"][0]["function"]["arguments"]), {"text": "hi"})
             self.assertEqual(result["content"], "HI")
@@ -106,7 +107,7 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
             return replies.pop(0)
 
         with mock.patch.object(self.agent.llm, "complete", breaking):
-            await self.agent.reply(mock.Mock(args=["go"]))
+            await self.agent.turn("go")
         self.assertEqual([message["content"] for message in self.agent.messages[1:]], ["go", "Whole."])
         self.assertRegex("\n".join(text for (text,) in self.written), r"Half\n\n.*reset\. Trying again.*\n\nWhole\.\n")
         import extensions.tooltext as tooltext
@@ -209,11 +210,11 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         progress.begin()
         progress.state("Thinking")
         progress.say("Looking.")
-        step = progress.start("a\n  long " + "x" * 80)
+        step = self.tools.start("a\n  long " + "x" * 80)
         self.assertEqual(step.text, "a long " + "x" * 80)
         step.began -= 75  # a slow step shows its time, which takes room from the text
         progress.count({"prompt_tokens": 2300, "completion_tokens": 40})
-        progress.finish(step, False)
+        self.tools.finish(step, False)
         progress.state("Paused")
         progress.started, progress.held = progress.started - 50, progress.held - 50  # as if paused for 50 seconds: not counted
         progress.state("Thinking")
@@ -291,5 +292,12 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
             goal.set_goal("clear")
             self.assertEqual(goal.goal(), {})
             self.assertRaisesRegex(RuntimeError, "There is no goal", goal.set_goal, "pause")
-        self.assertEqual(asked, ["active", "finished", "active", None])
+            goal.set_goal("ship it")
+            with mock.patch.object(self.agent.llm, "complete", mock.AsyncMock(side_effect=RuntimeError("no model"))):
+                with self.assertRaisesRegex(RuntimeError, "no model"):
+                    await self.agent.turn("go")
+            self.assertEqual(goal.goal()["state"], "paused")  # a turn that fails is not followed by another round
+            goal.set_goal("clear")
+        self.agent.messages.clear()
+        self.assertEqual(asked, ["active", "finished", "active", None, "active", None])
         chat.meta.clear()

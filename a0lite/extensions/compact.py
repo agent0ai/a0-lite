@@ -12,6 +12,7 @@ from core.extensions import Call, after, before, extensible
 
 from . import agent, context, header, llm, skills
 from . import input as box
+from .statusline import Item
 
 LIMITS = {"compact": 150_000, "limit": 200_000}  # tokens: where compaction starts, and what the model takes at most
 counted = (0, 0)  # how many messages the provider last counted, and the tokens it counted for them
@@ -30,7 +31,7 @@ def prompt() -> str:
 
 
 def estimate(messages: list[dict]) -> int:
-    text = re.sub(r'"data:[^"]*"', "", json.dumps(messages, ensure_ascii=False))  # without the bytes of images
+    text = re.sub(r'"data:[^"]*"', "", json.dumps(llm.plain(messages), ensure_ascii=False))  # without the bytes of images
     return len(text) // 4  # about four characters to a token
 
 
@@ -63,15 +64,15 @@ async def compact(instructions: str = "") -> None:
 async def fit(call: Call) -> None:
     """A message that would take the conversation past the limit: compact first, and refuse what still does not fit."""
     limit = limits()["limit"]
-    if agent.messages and size() + estimate([call.args[0]]) >= limit:
+    if agent.messages and size() + estimate([{"content": call.args[0]}]) >= limit:
         await compact()
-    if size() + estimate([call.args[0]]) >= limit:
+    if size() + estimate([{"content": call.args[0]}]) >= limit:
         raise RuntimeError(f"The message does not fit the context limit of {short(limit)} tokens. See /context.")
 
 
-@after("core.kernel.message", order=1)  # behind the agent, whose reply is in by now
+@after("extensions.agent.turn")
 async def replied(call: Call) -> None:
-    if size() >= limits()["compact"]:
+    if call.exception is None and size() >= limits()["compact"]:
         await compact()
 
 
@@ -89,6 +90,11 @@ def kept(call: Call) -> None:
 def forget(call: Call) -> None:
     global counted
     counted = (0, 0)
+
+
+@after("extensions.statusline.items", order=-3)
+def item(call: Call) -> None:
+    call.result["context"] = Item("⊞ " + short(size()), "Context size")
 
 
 @command("compact", "Summarize the conversation to free context: compact [what to keep]")

@@ -33,15 +33,15 @@ saved = None  # the terminal settings to return to, while the keyboard is taken
 pending, decode = "", codecs.getincrementaldecoder("utf-8")("ignore").decode  # keyboard input not yet complete
 
 COLORS = ui.COLORS
-STYLE = {  # SGR codes
-    "band": f"{COLORS['userbg']};{COLORS['primary']}",
-    "selection": f"7;{COLORS['highlight']}",  # reversed: a cell filled with the highlight, for the cursor too
-    "pick": f"1;{COLORS['highlight']}",
-    "hint": COLORS["muted"],
-    "label": COLORS["highlight"],
-    "question": COLORS["primary"],
-    "track": COLORS["muted"],  # a list's scrollbar, and the part of it that stands for what is in view
-    "thumb": COLORS["highlight"],
+STYLE = {  # SGR codes, a color as its role in `ui.COLORS`, looked up when something is painted
+    "band": "{userbg};{primary}",
+    "selection": "7;{highlight}",  # reversed: a cell filled with the highlight, for the cursor too
+    "pick": "1;{highlight}",
+    "hint": "{muted}",
+    "label": "{highlight}",
+    "question": "{primary}",
+    "track": "{muted}",  # a list's scrollbar, and the part of it that stands for what is in view
+    "thumb": "{highlight}",
 }
 RESET, CLEAR_RIGHT, CLEAR_DOWN = "\x1b[0m", "\x1b[K", "\x1b[J"
 ENTER = "\x1b[?2004h\x1b[>4;1m\x1b[?25l"  # paste as one piece, report Shift+Enter, hide the real cursor
@@ -313,8 +313,13 @@ def clear(box: Box, key: str) -> bool:
     return True
 
 
+def style(name: str) -> str:
+    """The SGR codes of a style, in the colors as they are now."""
+    return STYLE[name].format_map(COLORS)
+
+
 def paint(name: str, text: str) -> str:
-    return f"\x1b[{STYLE[name]}m{text}"
+    return f"\x1b[{style(name)}m{text}"
 
 
 def erase(box: Box) -> str:

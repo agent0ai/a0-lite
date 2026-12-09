@@ -20,18 +20,17 @@ class Plugin:
 loaded: list[Plugin] = []  # the plugins that are on, as `extensions.load` found them: fixed until the process starts again
 
 
-@extensible
 def found() -> dict[str, Plugin]:
     """All plugins by name, in alphabetical order. Of one that several roots have, the closest root's is the plugin."""
     plugins = {}
     for folder in (d for root in reversed(paths.roots()) for d in (root / "plugins").glob("*/*") if d.is_dir()):
         file = folder / "plugin.json"
         meta = json.loads(file.read_text(encoding="utf-8")) if file.is_file() else {}
-        plugins[name] = Plugin(name := f"{folder.parent.name}/{folder.name}", folder, meta)
+        name = f"{folder.parent.name}/{folder.name}"
+        plugins[name] = Plugin(name, folder, meta)
     return dict(sorted(plugins.items()))
 
 
-@extensible
 def enabled() -> list[Plugin]:
     """The plugins that are on: `plugins` in the config says so by name, and the plugin's own `disabled` where it does not."""
     toggles = config.load().get("plugins", {})

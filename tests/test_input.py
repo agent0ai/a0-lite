@@ -23,6 +23,7 @@ class InputTest(unittest.TestCase):
     def setUp(self):
         self.addCleanup(extensions._before.clear)
         self.addCleanup(extensions._after.clear)
+        self.addCleanup(extensions._wrap.clear)
 
     def test_wrap_breaks_after_spaces_or_inside_long_words(self):
         self.assertEqual(wrap("aaaa bbbb cc", 9), [0, 5])
@@ -110,7 +111,7 @@ class InputTest(unittest.TestCase):
         self.assertEqual(shown(height=20), [" n0  short", " n1  one two three four five", "     six seven eight nine", "     ten eleven twelve"])  # a short list just grows
         self.assertNotIn("│", "".join(text for _, text in box_module.listing(box, 30, 20)))  # and all of it is in view: no scrollbar
         box = Box(label="List", choices=[(f"n{i}", "") for i in range(12)])
-        bars = lambda: "".join("#" if box_module.STYLE["thumb"] in text.rsplit("\x1b[", 1)[-1] else "." for _, text in box_module.listing(box, 30, 6))
+        bars = lambda: "".join("#" if box_module.style("thumb") in text.rsplit("\x1b[", 1)[-1] else "." for _, text in box_module.listing(box, 30, 6))
         seen = [bars()] + [press(box, "down") or bars() for _ in range(11)]  # a scrollbar in the last column, moving with the list
         self.assertEqual((seen[0], seen[5], seen[8], seen[11]), ("###...", "###...", ".###..", "...###"))
         self.assertTrue(all(used == 30 and box_module.CODE.sub("", text)[-2:] in (" │", " ┃") for used, text in box_module.listing(box, 30, 6)))

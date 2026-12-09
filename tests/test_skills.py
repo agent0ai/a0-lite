@@ -19,8 +19,9 @@ class SkillsTest(unittest.TestCase):
         self.enterContext(mock.patch.dict(sys.modules))
         self.addCleanup(extensions._before.clear)
         self.addCleanup(extensions._after.clear)
+        self.addCleanup(extensions._wrap.clear)
         self.addCleanup(os.chdir, os.getcwd())
-        config.trust(self.cwd, True)
+        paths.set_trust(self.cwd, True)
         extensions.load()
 
     def write(self, path: str, text: str = "") -> Path:
@@ -61,7 +62,7 @@ class SkillsTest(unittest.TestCase):
         ]
         found = [file for file in context.files(self.cwd) if file.is_relative_to(self.home)]
         self.assertEqual(found, [expected[0], expected[1], expected[3]])  # the home folder's own is not trusted yet
-        config.trust(self.home, True)
+        paths.set_trust(self.home, True)
         mine = self.write(f"{paths.personal(self.cwd).relative_to(self.home)}/AGENTS.md", "mine")  # the user's own for the project
         found = [file for file in context.files(self.cwd) if file.is_relative_to(self.home)]
         self.assertEqual(found, [mine, expected[0], expected[1], expected[2], expected[3]])  # the global one is the furthest

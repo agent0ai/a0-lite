@@ -34,7 +34,7 @@ class Model(BaseHTTPRequestHandler):
         if Model.down:
             Model.down -= 1
             return self.answer("overloaded", 503)
-        text = body["messages"][-1]["content"]
+        Model.sent, text = body["messages"], body["messages"][-1]["content"]
         pieces = [{"choices": [{"delta": {"content": part}}]} for part in (text[:2], text[2:])]
         self.answer("".join(f"data: {json.dumps(piece)}\n\n" for piece in pieces) + "data: [DONE]\n\n")
 
@@ -113,12 +113,13 @@ class LlmTest(unittest.TestCase):
         self.enterContext(mock.patch.dict(os.environ))
         self.addCleanup(extensions._before.clear)
         self.addCleanup(extensions._after.clear)
+        self.addCleanup(extensions._wrap.clear)
         self.addCleanup(os.chdir, os.getcwd())
         self.project = self.home / "work" / ".a0lite"
         self.project.mkdir(parents=True)
         self.saved = paths.personal(self.project.parent)  # where settings of the project go
         paths.personal().mkdir(parents=True)
-        config.trust(self.project.parent, True)
+        paths.set_trust(self.project.parent, True)
         os.chdir(self.project.parent)
         extensions.load()
         import extensions.llm as llm
@@ -180,8 +181,9 @@ class LlmTest(unittest.TestCase):
         os.environ["TEST_API_KEY"] = "secret"
         pieces = []
         extensions.before("extensions.llm.stream")(lambda call: setattr(call, "result", pieces.append(call.args[0])))
-        reply = asyncio.run(self.llm.complete([{"role": "user", "content": "hello"}]))
+        reply = asyncio.run(self.llm.complete([{"role": "user", "content": "hello", "_extras": {"test.note": 1}}]))
         self.assertEqual((reply, pieces), ({"role": "assistant", "content": "hello"}, ["he", "llo"]))
+        self.assertEqual(Model.sent, [{"role": "user", "content": "hello"}])  # what extensions keep in a message is not sent
         Model.down, said = 3, []  # unavailable: tried again at once, then at the pace of WAITS, and said once
         extensions.before("extensions.llm.waiting")(lambda call: setattr(call, "result", said.append(str(call.args[0]))))
         with mock.patch.object(self.llm, "WAITS", ((0, 0.01),)):
@@ -208,7 +210,8 @@ class LlmTest(unittest.TestCase):
         messages = [{"role": "system", "content": "be brief"}, {"role": "user", "content": "hi"}]
         messages.append(asyncio.run(self.llm.complete(messages, tools=tools)))
         call = {"id": "c1", "type": "function", "function": {"name": "terminal", "arguments": "{}"}}
-        self.assertEqual(messages[-1], {"role": "assistant", "content": "", "tool_calls": [call]})
+        thought = {"codex.reasoning": [{"type": "reasoning", "id": "r1", "encrypted_content": "x"}]}  # kept with the reply, so with the chat
+        self.assertEqual(messages[-1], {"role": "assistant", "content": "", "tool_calls": [call], "_extras": thought})
         messages.append({"role": "tool", "tool_call_id": "c1", "content": "done"})
         reply = asyncio.run(self.llm.complete(messages, lambda text: None, tools))
         self.assertEqual((reply, self.llm.usage["total_tokens"]), ({"role": "assistant", "content": "hello"}, 7))
@@ -347,7 +350,7 @@ class LlmTest(unittest.TestCase):
         self.assertFalse(session.running("nobody"))
 
     def test_cache_hits_are_counted_of_what_the_provider_had_seen_before(self):
-        import plugins.a0lite.status.extensions.statusline as statusline
+        import extensions.statusline as statusline
         import extensions.cache as cache
         import extensions.compact as compact
         import extensions.input as box
@@ -374,7 +377,7 @@ class LlmTest(unittest.TestCase):
         self.assertNotIn("Prompt cache", "\n".join(compact.report()))
 
     def test_status_items_fill_rows_without_being_broken(self):
-        from plugins.a0lite.status.extensions.statusline import pack
+        from extensions.statusline import pack
 
         self.assertEqual(pack(["aaa", "bbb"], 20), [["aaa", "bbb"]])
         self.assertEqual(pack(["aaaa", "bbbbbbbb", "cc"], 10), [["aaaa", "cc"], ["bbbbbbbb"]])  # a short one fills the gap

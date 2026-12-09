@@ -8,8 +8,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from core import commands, config, extensions, paths
-from core.extensions import after, before, extensible
+from core import commands, config, extensions, kernel, paths
+from core.extensions import after, before, extensible, wrap
 
 
 @extensible
@@ -23,6 +23,11 @@ async def agreet(name: str) -> str:
 
 
 @extensible
+async def asleep() -> None:
+    await asyncio.sleep(10)
+
+
+@extensible
 def fail() -> None:
     raise ValueError("original")
 
@@ -33,6 +38,7 @@ TARGET = f"{__name__}.greet"
 def clear_registry() -> None:
     extensions._before.clear()
     extensions._after.clear()
+    extensions._wrap.clear()
 
 
 class ExtensionsTest(unittest.TestCase):
@@ -84,6 +90,61 @@ class ExtensionsTest(unittest.TestCase):
         after(f"{__name__}.agreet")(lambda call: setattr(call, "result", call.result + "!"))
         self.assertEqual(asyncio.run(agreet("a")), "HELLO A!")
 
+    def test_wrap_runs_around_the_function_and_its_extensions(self):
+        seen = []
+
+        def outer(call, proceed):
+            seen.append("outer in")
+            try:
+                return proceed()
+            finally:
+                seen.append("outer out")  # also when an extension raised
+
+        wrap(TARGET, order=1)(lambda call, proceed: proceed() + "!")
+        wrap(TARGET)(outer)
+        before(TARGET)(lambda call: seen.append("before"))
+        after(TARGET)(lambda call: setattr(call, "result", call.result.upper()))
+        self.assertEqual((greet("a"), seen), ("HELLO A!", ["outer in", "before", "outer out"]))
+        before(TARGET)(lambda call: 1 / 0)
+        self.assertRaises(ZeroDivisionError, greet, "a")
+        self.assertEqual(seen[-1], "outer out")
+
+    def test_wrap_of_an_async_function_may_proceed_again(self):
+        async def twice(call, proceed):
+            return await proceed() + await proceed()
+
+        wrap(f"{__name__}.agreet")(twice)
+        self.assertEqual(asyncio.run(agreet("a")), "hello ahello a")
+
+    def test_async_extensions_see_an_interruption(self):
+        seen = []
+        after(f"{__name__}.asleep")(lambda call: seen.append(type(call.exception)))
+
+        async def interrupted() -> bool:
+            task = asyncio.create_task(asleep())
+            await asyncio.sleep(0)
+            task.cancel()
+            await asyncio.wait([task])
+            return task.cancelled()  # it is raised again behind the extensions
+
+        self.assertEqual((asyncio.run(interrupted()), seen), (True, [asyncio.CancelledError]))
+
+    def test_messages_are_answered_one_at_a_time(self):
+        order = []
+
+        async def slow(call):
+            order.append("start " + call.args[0])
+            await asyncio.sleep(0.01)
+            order.append("end " + call.args[0])
+
+        after("core.kernel.message")(slow)
+
+        async def both() -> None:
+            await asyncio.gather(kernel.answer("a"), kernel.answer("b"))  # the second waits for the first
+
+        asyncio.run(both())
+        self.assertEqual(order, ["start a", "end a", "start b", "end b"])
+
     def test_command_registers_and_resolves_aliases(self):
         commands.command("ping", "Ping", "p")(lambda args: f"pong {args}")
         self.assertEqual(commands.find("p").name, "ping")
@@ -109,7 +170,7 @@ class HierarchyTest(unittest.TestCase):
     def trust(self, *projects: Path) -> None:
         """As the user answers the question about what a project folder brings."""
         for project in projects:
-            config.trust(project, True)
+            paths.set_trust(project, True)
 
     def test_roots_closest_first_then_home_then_installation(self):
         work = self.home / "work"
@@ -177,9 +238,9 @@ class HierarchyTest(unittest.TestCase):
         os.chdir(self.cwd)
         extensions.load()
 
-        import plugins.acme.tools.helpers.crypto as crypto
+        import plugins.acme.tools.helpers.crypto
 
-        self.assertEqual(crypto.KEY, 42)
+        self.assertEqual(plugins.acme.tools.helpers.crypto.KEY, 42)
         self.assertEqual(sys.modules["plugins.acme.tools.extensions.ext"].KEY, 42)
         self.assertEqual(sys.modules["extensions.same"].LEVEL, "project")
         self.assertIn("extensions.commands", sys.modules)  # bundled extensions load from the installation

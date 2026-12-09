@@ -35,7 +35,7 @@ def init(args: str) -> None:
     for name in ("extensions", "skills"):
         (root / name).mkdir(parents=True, exist_ok=True)
     if args:
-        config.trust(Path.cwd(), True)  # the user's own folder needs no question
+        paths.set_trust(Path.cwd(), True)  # the user's own folder needs no question
     rows = [f"Directory specific configuration initialized for {Path.cwd()}.", f"Config files stored in {root}", "Current configs hierarchy:"]
     agent.note(f"/init {args}".strip(), "\n".join(rows + [f" - {row}" for row in header.hierarchy()]))
 
@@ -53,7 +53,7 @@ def reload(args: str) -> None:
     """Replace the process by a new one, started with these arguments: `chat.py` gives those that resume the chat."""
     os.environ.clear()
     os.environ.update(config.started)  # as the process was started, so .env files are read as on a restart
-    os.execv(sys.executable, [sys.executable, sys.argv[0], *args.split()])
+    os.execv(sys.executable, [sys.executable, sys.argv[0], *[args] * bool(args)])
 
 
 @command("exit", "Exit A0 Lite", "quit")

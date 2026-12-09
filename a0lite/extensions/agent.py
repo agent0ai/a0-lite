@@ -11,7 +11,7 @@ from core import config, kernel, ui
 from core.commands import command
 from core.extensions import Call, after, before, extensible
 
-from . import chat, llm, progress, session, tools
+from . import chat, llm, session, tools
 from . import input as box
 
 messages: list[dict] = []  # the conversation of the current chat, as chat-completions messages
@@ -139,60 +139,83 @@ def take(content: str | list[dict]) -> str | list[dict]:
     return [*parts, *waiting]
 
 
-@after("core.kernel.message")
-async def reply(call: Call) -> None:
+@extensible
+def state(text: str) -> None:
+    """The model does this now, such as "Thinking"; "" while it waits for its tools. Nothing here: whoever shows a turn extends it."""
+
+
+@extensible
+def stream(text: str) -> None:
+    """A piece of a reply arrived."""
+
+
+@extensible
+def say(text: str) -> None:
+    """A reply of the model is over: its text, or of one that broke off what came of it."""
+
+
+@extensible
+def count(usage: dict) -> None:
+    """A request to the model was answered, with the tokens the provider counted for it."""
+
+
+@extensible
+async def turn(text: str) -> None:
+    """Answer a message: the model is asked, its tools run, and it is asked again until it answers without calling one.
+
+    Extensions run around it: behind it `call.exception` says how the turn ended, None, a `CancelledError` when it
+    was interrupted, or the error it failed with.
+    """
     if not messages:  # the system prompt is built once per conversation and stays as it was sent
         keep(opening())
     else:
         renew()
-    if (text := call.args[0]) or attachments:  # `/continue` says nothing
+    if text or attachments:  # `/continue` says nothing
         keep({"role": "user", "content": take(content(text) if text else [])})
-    progress.begin()
-    outcome, cuts = "Done", 0
-    try:
-        while True:  # until the model answers without calling a tool
-            progress.state("Thinking")
-            said = []
-            try:
-                answer = await llm.complete(messages, lambda text: said.append(text) or progress.stream(text), tools.schemas())
-            except BaseException as e:  # cut off: what arrived of the reply stays on screen, so it is kept too
-                if not (said and isinstance(e, llm.LOST) and (cuts := cuts + 1) <= CUTS):
-                    if said:
-                        keep({"role": "assistant", "content": "".join(said)})
-                    raise
-                progress.say("".join(said))  # the connection broke: the piece stays on screen, and the whole reply is asked for again
-                llm.waiting(e)
-                continue
-            cuts = 0
-            progress.count(llm.usage)
-            keep(answer)
-            if answer["content"]:
-                progress.say(answer["content"])
-            progress.state("")
-            calls = answer.get("tool_calls", [])
-            progress.group(len(calls))
-            running = [asyncio.create_task(tools.run(call)) for call in calls]  # all at the same time
-            try:
-                if running:
-                    await asyncio.wait(running)
-            finally:  # every call keeps a result, in the order asked: one that was cut off, what it had so far
-                for task in running:
-                    task.cancel()
-                for call, result in zip(calls, await asyncio.gather(*running, return_exceptions=True)):
-                    text = result if isinstance(result, str) else tools.INTERRUPTED  # cut off before it began
-                    keep({"role": "tool", "tool_call_id": call["id"], "content": text})
-            if attachments:  # what the tools attached comes behind all their results
-                keep({"role": "user", "content": take([])})
-            joined = await more(bool(calls))  # what the user sent meanwhile comes behind the results too
-            for text in joined:
-                keep({"role": "user", "content": content(text)})
-            if not calls and not joined:
-                break
-    except BaseException as e:
-        outcome = "Interrupted" if isinstance(e, asyncio.CancelledError) else "Failed"
-        raise
-    finally:
-        progress.end(outcome)
+    cuts = 0
+    while True:  # until the model answers without calling a tool
+        state("Thinking")
+        said = []
+        try:
+            answer = await llm.complete(messages, lambda text: said.append(text) or stream(text), tools.schemas())
+        except BaseException as e:  # cut off: what arrived of the reply stays on screen, so it is kept too
+            if not (said and isinstance(e, llm.LOST) and (cuts := cuts + 1) <= CUTS):
+                if said:
+                    keep({"role": "assistant", "content": "".join(said)})
+                raise
+            say("".join(said))  # the connection broke: the piece stays on screen, and the whole reply is asked for again
+            llm.waiting(e)
+            continue
+        cuts = 0
+        count(llm.usage)
+        keep(answer)
+        if answer["content"]:
+            say(answer["content"])
+        state("")
+        calls = answer.get("tool_calls", [])
+        tools.group(len(calls))
+        running = [asyncio.create_task(tools.run(call)) for call in calls]  # all at the same time
+        try:
+            if running:
+                await asyncio.wait(running)
+        finally:  # every call keeps a result, in the order asked: one that was cut off, what it had so far
+            for task in running:
+                task.cancel()
+            for call, result in zip(calls, await asyncio.gather(*running, return_exceptions=True)):
+                kept = result if isinstance(result, str) else tools.INTERRUPTED  # cut off before it began
+                keep({"role": "tool", "tool_call_id": call["id"], "content": kept})
+        if attachments:  # what the tools attached comes behind all their results
+            keep({"role": "user", "content": take([])})
+        joined = await more(bool(calls))  # what the user sent meanwhile comes behind the results too
+        for message in joined:
+            keep({"role": "user", "content": content(message)})
+        if not calls and not joined:
+            break
+
+
+@after("core.kernel.message")
+async def reply(call: Call) -> None:
+    await turn(call.args[0])
 
 
 @before("extensions.chat.new")

@@ -22,6 +22,7 @@ class UpdateTest(unittest.IsolatedAsyncioTestCase):
         self.enterContext(mock.patch.object(core, "VERSION", "1.0.2"))
         self.addCleanup(extensions._before.clear)
         self.addCleanup(extensions._after.clear)
+        self.addCleanup(extensions._wrap.clear)
         self.addCleanup(os.chdir, os.getcwd())
         paths.personal().mkdir(parents=True)
         os.chdir(self.home)

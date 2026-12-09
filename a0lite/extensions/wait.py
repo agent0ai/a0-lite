@@ -10,6 +10,7 @@ from core.extensions import Call, after
 
 from . import agent, chat, terminal
 from . import input as box
+from .statusline import Item
 
 timer: asyncio.Task | None = None  # set while a wait runs
 until = 0.0  # when it is over
@@ -46,6 +47,11 @@ def stop(call: Call | None = None) -> None:
     if timer:
         timer.cancel()
         timer = None
+
+
+@after("extensions.statusline.items", order=-2)
+def item(call: Call) -> None:
+    call.result["wait"] = Item(f"⏳ {max(1, round((until - time.time()) / 60))}m" if timer else "", "Wait")
 
 
 @command("wait", "Continue automatically after N minutes, or sooner when a terminal session is done: wait <N> [terminal session ...]; wait 0 cancels")
