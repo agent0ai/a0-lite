@@ -19,7 +19,8 @@ import termios
 import time
 from pathlib import Path
 
-from core.extensions import after, before
+from core import ui
+from core.extensions import Call, after, before
 
 from .tools import LIMIT, Result, shorten, tool
 
@@ -162,6 +163,25 @@ PARAMETERS = {
         "session": {"type": "integer", "description": "Session number, 0 when left out. Another number is another shell."},
     },
 }
+
+
+WORDS = re.compile(r"""'[^']*'?|"(?:\\.|[^"\\])*"?|&&|[^\s|;&()'"]+|\s+|.""")  # of a command line: quoted text, words, and what parts them
+
+
+@after("extensions.progress.tint")
+def syntax(call: Call) -> None:
+    """A command in its step's row: what is run in blue, options in purple, quoted text in green, the rest muted."""
+    step, text = call.args
+    if step.tool != "terminal":
+        return
+    out, lead = [], True  # lead: the next word is what is run
+    for word in WORDS.findall(text):
+        quoted, option = word[0] in "'\"", word[0] == "-"
+        named = lead and not quoted and not option and "=" not in word and word[0] not in "|;&()"
+        color = "green" if quoted else "blue" if named else "purple" if option else "muted"
+        lead = word in ("|", ";", "(", "&&") or lead and (word.isspace() or "=" in word)  # behind `A=1` it still comes
+        out.append(word if word.isspace() else ui.paint(word, color))
+    call.result = "".join(out)
 
 
 @tool("terminal", DESCRIPTION, PARAMETERS)

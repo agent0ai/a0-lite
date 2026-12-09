@@ -81,7 +81,7 @@ async def run(call: dict) -> str:
         if name not in tools:
             raise LookupError(f"Unknown tool {name!r}. The tools are: {', '.join(tools)}")
         arguments = json.loads(call["function"]["arguments"] or "{}")
-        step = progress.start(title(name, arguments))
+        step = progress.start(title(name, arguments), name)
         result = await tools[name].run(**arguments)
     except asyncio.CancelledError as e:
         result = Result("\n".join([*filter(None, e.args), INTERRUPTED]), False)

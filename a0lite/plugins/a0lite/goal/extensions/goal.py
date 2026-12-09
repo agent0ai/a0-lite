@@ -12,7 +12,6 @@ from core.extensions import Call, after, before, extensible
 
 from extensions import agent, chat, session, steer, wait
 from extensions import input as box
-from extensions.input import Item
 
 RESTS = {"pause": "paused", "finish": "finished", "fail": "failed"}  # what the agent or the user ends the work with
 WORDS = (*RESTS, "resume", "clear", "edit")  # the whole argument is one of them, or it is the text of a goal
@@ -76,8 +75,10 @@ def failed(call: Call) -> None:
         put("paused")
 
 
-@after("extensions.input.status", order=4)
+@after("plugins.a0lite.status.extensions.statusline.items", order=1)  # behind the title
 def show(call: Call) -> None:
+    from plugins.a0lite.status.extensions.statusline import Item  # there when this runs: it is that plugin's function
+
     text, state = goal().get("text", ""), goal().get("state", "")
     short = " ".join(text.split())[:30] + "…" * (len(text) > 30)
     call.result["goal"] = Item(text and f"◎ {short}" + f" ({state})" * (state != "active"), "Goal")

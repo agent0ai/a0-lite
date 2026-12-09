@@ -18,22 +18,23 @@ from core.extensions import UNSET, Call, after, before, extensible
 from . import markdown
 from . import input as box
 
-BUSY = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"  # ahead of what the model does now, ten states a second
+SHINE = (3, 12, 10)  # of the light that runs over what the model does now: characters from its middle to its edge,
+# characters it moves in a second, and characters of rest between two runs
 ENDS = {  # how a response ended, and with "Paused" where one stands still
     "Done": ("✔", "primary"),
-    "Interrupted": ("■", "highlight"),
-    "Failed": ("✖", "error"),
-    "Switched": ("⇄", "highlight"),
-    "Paused": ("‖", "highlight"),
+    "Interrupted": ("■", "primary"),
+    "Failed": ("▲", "error"),
+    "Paused": ("‖", "primary"),
 }
-SPIN = "○◐●◑"  # the states of a running step, five a second: the fill moves through from the left
-ICONS = {True: ("●", "success"), False: ("▲", "error"), None: ("◐", "highlight")}  # how a step ended; None: it goes on
+BEAT = 1.6  # seconds of a heartbeat, the glow of a running step: two beats in its first half, then rest
+ICONS = {True: ("⬢", "success"), False: ("⬢", "error"), None: ("⬢", "blue")}  # how a step ended; None: it goes on
 SLOW = 10  # seconds from which a step's time is shown
 
 
 @dataclass(eq=False)
 class Step:
     text: str
+    tool: str = ""  # the name of the tool whose call it is
     ok: bool | None = None
     began: float = field(default_factory=time.monotonic)
     took: float | None = None  # seconds, once it ended
@@ -64,18 +65,45 @@ def span(seconds: float) -> str:
 
 
 @extensible
+def tint(step: Step, text: str) -> str:
+    """What is shown of a step's text, in its colors: here muted. A tool that knows what its text is colors the parts."""
+    return ui.paint(text, "muted")
+
+
+def lit(color: str, light: float) -> str:
+    """The SGR codes of a color of `ui.COLORS`, moved toward white by `light`, 0 to 1."""
+    return "38;2;" + ";".join(str(round(part + (255 - part) * light)) for part in map(int, ui.COLORS[color].split(";")[2:]))
+
+
+@extensible
+def shine(text: str, now: float) -> str:
+    """Text in bold highlight with a light running over it from left to right, as over metal: strongest in its middle."""
+    reach, speed, rest = SHINE
+    at = now * speed % (len(text) + 2 * reach + rest) - reach  # the middle of the light: it comes in, leaves, and rests
+    return "".join(ui.paint(char, lit("highlight", max(0, 1 - abs(index - at) / reach)), bold=True) for index, char in enumerate(text))
+
+
+@extensible
+def glow(now: float) -> str:
+    """The mark of a step that runs: the hexagon in blue, lit toward white and fading back, twice and then at rest."""
+    beat = now % BEAT / BEAT * 4  # the first two quarters are the beats
+    light = 0.6 * (1 - beat % 1) ** 2 if beat < 2 else 0  # lit at once, most of the way to white, fading ever slower
+    return ui.paint("⬢", lit("blue", light))
+
+
+@extensible
 def row(step: Step, width: int) -> str:
-    """A step as one row: its state, its text in muted, and at the end of the row its time once that is SLOW.
+    """A step as one row: its state, its text as `tint` colors it, and at the end of the row its time once that is SLOW.
 
     A text with no room for all of it ends in `…`.
     """
     now = time.monotonic()
-    icon = ui.paint(SPIN[int(now * 5) % len(SPIN)], "highlight") if step.took is None else ui.paint(*ICONS[step.ok])
+    icon = glow(now) if step.took is None else ui.paint(*ICONS[step.ok])
     took = now - step.began if step.took is None else step.took
     clock = span(took) if took >= SLOW else ""
     room = max(1, width - 2 - (len(clock) + 2) * bool(clock))
     text = step.text if box.cells(step.text) <= room else step.text[: room - 1] + "…"
-    return f"{icon} {ui.paint(text, 'muted')}" + (" " * (room - box.cells(text) + 2) + ui.paint(clock, "muted")) * bool(clock)
+    return f"{icon} {tint(step, text)}" + (" " * (room - box.cells(text) + 2) + ui.paint(clock, "muted")) * bool(clock)
 
 
 def width() -> int:
@@ -84,14 +112,16 @@ def width() -> int:
 
 @extensible
 def line(text: str, final: bool = False) -> str:
-    """The line of the response: `text` is what the model does now behind a turning mark, or with `final`
-    how the response ended, behind the mark of that end in `ENDS`."""
-    still = final or text in ENDS
-    icon, color = ENDS.get(text, ("✻", "highlight")) if still else (BUSY[int(time.monotonic() * 10) % len(BUSY)], "highlight")
-    text += "." if still else "..."
-    facts = f"{model} {span((held if doing in ENDS else time.monotonic()) - started)}" + f" ↻{tokens[0]}" * bool(tokens[0])
-    facts += f" ↑{short(tokens[1])} ↓{short(tokens[2])}" * any(tokens[1:])
-    return f"{ui.paint(f'{icon} {text}', color)} {ui.paint(facts.strip(), 'muted')}"
+    """The line of the response: `text` is what the model does now, with a light running over it, or with `final`
+    how the response ended, behind the mark of that end in `ENDS`, and the time of day when it did."""
+    if final or text in ENDS:
+        icon, color = ENDS.get(text, ("✻", "highlight"))
+        head = ui.paint(f"{icon} {text}", color, bold=True)
+    else:
+        head = shine(text + "...", time.monotonic())
+    facts = [time.strftime("%H:%M") * final, model, span((held if doing in ENDS else time.monotonic()) - started)]
+    facts += [f"↻{tokens[0]}" * bool(tokens[0]), f"↑{short(tokens[1])} ↓{short(tokens[2])}" * any(tokens[1:])]
+    return f"{head} {ui.paint(' '.join(filter(None, facts)), 'muted')}"
 
 
 @extensible
@@ -206,9 +236,9 @@ def say(text: str) -> None:
 
 
 @extensible
-def start(text: str) -> Step:
-    """Add a running step. Its text is shown on one line: control characters dropped, white space collapsed."""
-    steps.append(step := Step(" ".join("".join(char for char in text if char.isprintable() or char.isspace()).split())))
+def start(text: str, tool: str = "") -> Step:
+    """Add a running step, of a tool's call. Its text is shown on one line: control characters dropped, white space collapsed."""
+    steps.append(step := Step(" ".join("".join(char for char in text if char.isprintable() or char.isspace()).split()), tool))
     update()
     return step
 

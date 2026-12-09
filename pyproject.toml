@@ -3,7 +3,7 @@ name = "a0lite"
 dynamic = ["version"]
 description = "Agent Zero Lite - a simple, extensible, reliable agent"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dependencies = []
 
 [project.scripts]

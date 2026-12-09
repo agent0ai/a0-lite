@@ -25,7 +25,6 @@ from core.extensions import Call, after, before, extensible
 history: list[str] = []  # submitted inputs of this session
 boxes: list["Box"] = []  # the open boxes; the last one is on screen and has the keyboard
 line = ""  # output that has not reached its line break yet, drawn above the box
-bar: list[str] = []  # the status items drawn above the box on screen, as `refresh` last found them
 handlers: dict[str, list[Callable]] = {}  # by key name, what `on` registered
 live: list[str] = []  # rows that may still change, drawn above the box until their owner writes them as output
 stale = 0  # rows on screen, from the cursor down, that hold an old drawing: `draw` writes over them and clears the rest
@@ -36,12 +35,13 @@ pending, decode = "", codecs.getincrementaldecoder("utf-8")("ignore").decode  # 
 COLORS = ui.COLORS
 STYLE = {  # SGR codes
     "band": f"{COLORS['userbg']};{COLORS['primary']}",
-    "chevron": "1",
-    "selection": "7",
+    "selection": f"7;{COLORS['highlight']}",  # reversed: a cell filled with the highlight, for the cursor too
     "pick": f"1;{COLORS['highlight']}",
     "hint": COLORS["muted"],
     "label": COLORS["highlight"],
     "question": COLORS["primary"],
+    "track": COLORS["muted"],  # a list's scrollbar, and the part of it that stands for what is in view
+    "thumb": COLORS["highlight"],
 }
 RESET, CLEAR_RIGHT, CLEAR_DOWN = "\x1b[0m", "\x1b[K", "\x1b[J"
 ENTER = "\x1b[?2004h\x1b[>4;1m\x1b[?25l"  # paste as one piece, report Shift+Enter, hide the real cursor
@@ -118,16 +118,6 @@ class Box:
         """Replace a stretch of the text and leave the cursor behind it."""
         self.text = self.text[:start] + new + self.text[end:]
         self.cursor, self.anchor, self.pick = start + len(new), None, None
-
-
-@dataclass
-class Item:
-    """One item of the status above the session's input box."""
-
-    text: str  # what is shown, one short line; nothing is shown while it is empty
-    title: str = ""  # what it is called where items are listed; its name in `status` when empty
-    off: bool = False  # not shown until the user turns it on
-    _extras: dict = field(default_factory=dict)  # free space for extensions
 
 
 def on_terminal() -> bool:
@@ -323,20 +313,6 @@ def clear(box: Box, key: str) -> bool:
     return True
 
 
-@extensible
-def pack(items: list[str], width: int) -> list[str]:
-    """Status items as rows no wider than width, two spaces apart. An item is never broken:
-    it joins the first row that has room for it, or starts a new one, cut off if it is too wide for a row."""
-    packed: list[str] = []
-    for item in items:
-        room = next((row for row, text in enumerate(packed) if cells(text) + 2 + cells(item) <= width), None)
-        if room is None:
-            packed.append(item[:width])
-        else:
-            packed[room] += "  " + item
-    return packed
-
-
 def paint(name: str, text: str) -> str:
     return f"\x1b[{STYLE[name]}m{text}"
 
@@ -357,6 +333,39 @@ def erase(box: Box) -> str:
 
 
 @extensible
+def listing(box: Box, columns: int, height: int) -> list[tuple[int, str]]:
+    """The menu as rows of (columns used, text), no more than `height` of them.
+
+    The highlighted entry shows its description in full where there is room to read it, on rows of its own, at most
+    half of the height. The entries furthest from it give up their rows; what the list scrolled to stays.
+    """
+    menu, pick = completions(box), box.picked()
+    at, first = pick or 0, box.first
+    if not first - 1 <= at <= first + height:  # a jump, as to the entry a dialog opens on, lands in the middle
+        first = min(at - height // 2, len(menu) - height)
+    first = box.first = max(0, min(max(first, at - height + 1), at))  # keep the highlight in view
+    names = max((cells(text) for text, _ in menu), default=0)
+    room = max(1, columns - 5 - names)  # for a description: behind a space, the name and two more, a space ahead of the scrollbar
+    full = [menu[at][1][a:b] for a, b in rows(menu[at][1], room) if a < b][: 1 + height // 2] if menu and pick is not None and room >= 20 else []
+    last = min(first + height, len(menu))
+    over = max(0, last - first + len(full) - 1 - height)  # rows too many: entries below the highlight go first, then those above
+    last -= (below := min(over, last - 1 - at))
+    first += over - below
+    lines = []
+    for index, (text, description) in enumerate(menu[first:last], first):
+        entry = f" {text}{' ' * (names - cells(text))}  "
+        for part in full if index == pick and full else [description[:room]]:
+            lines.append((cells(entry + part), paint("pick", entry + part) if index == pick else entry + paint("hint", part)))
+            entry = " " * cells(entry)
+    if len(menu) > height:  # more than fits: a scrollbar in the last column
+        size = max(1, len(lines) * height // len(menu))
+        top = (len(lines) - size) * box.first // (len(menu) - height)
+        bar = [paint("thumb", "┃") if top <= row < top + size else paint("track", "│") for row in range(len(lines))]
+        lines = [(columns, f"{text}{RESET}{' ' * (columns - 1 - used)}{mark}") for (used, text), mark in zip(lines, bar)]
+    return lines
+
+
+@extensible
 def draw(box: Box, final: bool = False) -> None:
     """Write the box over the one on screen; `final` is what stays in the scrollback."""
     global stale
@@ -364,6 +373,8 @@ def draw(box: Box, final: bool = False) -> None:
     size = os.get_terminal_size()
     box.width = max(1, size.columns - 2)  # one column of padding on each side
     table = rows(box.text, box.width)
+    while final and len(table) > 1 and not box.text[slice(*table[-1])].strip():
+        table.pop()  # what stays ends with its text: no row of trailing space, none kept for a cursor
     at = row_of(table, box.cursor)
     height = len(table) if final else max(1, size.lines - 2)
     box.top = 0 if final else min(max(box.top, at - height + 1), at)  # keep the cursor row in view
@@ -372,9 +383,9 @@ def draw(box: Box, final: bool = False) -> None:
     band = "" if alone else paint("band", "")
     labels = [" " + row[a:b] for row in box.label.split("\n") for a, b in rows(row, box.width)] or [""]
     lines = [(cells(row), band + paint("question" if alone else "label", row)) for row in labels]  # (columns used, text) per row; first the padding row
-    if not final:  # above the box: unfinished output, an empty line unless the output ends with one, the status
+    if not final:  # above the box: unfinished output, an empty line unless the output ends with one, the notes, the rows of `above`
         waiting = [(1 + cells(line[a:b]), " " + line[a:b] + RESET) for a, b in rows(line, box.width)] if line else []
-        state = [(1 + cells(row), " " + paint("hint", row)) for row in pack(bar, box.width)]
+        state = [(1 + cells(row), " " + row) for row in above(box)]
         changing = [(1 + cells(CODE.sub("", row)), " " + row) for row in live]
         noted = [(1 + cells(row), " " + paint("hint", row)) for row in notes()]
         lines = waiting + changing + [(0, "")] * bool(line or live or not spaced or alone) + noted + [(0, "")] * bool(noted) + state + lines
@@ -383,29 +394,19 @@ def draw(box: Box, final: bool = False) -> None:
         a, b = min(max(low, start), end) - start, min(max(high, start), end) - start  # the selected part
         if low == high and row == at and not final:  # the cursor is drawn: the real one stays parked
             a, b, body = box.cursor - start, box.cursor - start + 1, body + " " * (box.cursor == end)
-        lead = paint("chevron", "❯\x1b[22m") if row == 0 and not box.text.strip() and not final else " "
-        marked = paint("selection", body[a:b]) + "\x1b[27m" if a < b else ""
-        lines.append((1 + cells(body), band + lead + body[:a] + marked + body[b:]))
+        marked = paint("selection", body[a:b]) + f"\x1b[27;{COLORS['primary']}m" if a < b else ""
+        lines.append((1 + cells(body), band + " " + body[:a] + marked + body[b:]))
     lines.append((0, band))
     if not final:
-        menu, pick = completions(box), box.picked()
-        shown = max(1, min(MENU_ROWS, size.lines - 10))
-        at, first = pick or 0, box.first
-        if not first - 1 <= at <= first + shown:  # a jump, as to the entry a dialog opens on, lands in the middle
-            first = min(at - shown // 2, len(menu) - shown)
-        first = box.first = max(0, min(max(first, at - shown + 1), at))  # keep the highlight in view
-        names = max((cells(text) for text, _ in menu), default=0)
-        more = {first: "↑" * (first > 0), first + shown - 1: "↓" * (first + shown < len(menu))}  # entries out of view
-        for index, (text, description) in enumerate(menu[first : first + shown], first):
-            entry = f"{more.get(index) or ' '}{text}{' ' * (names - cells(text))}  "
-            description = description[: max(0, size.columns - 1 - cells(entry))]
-            both = paint("pick", entry + description) if index == pick else entry + paint("hint", description)
-            lines.append((cells(entry + description), both))
+        menu = completions(box)
+        lines += listing(box, size.columns, max(1, min(MENU_ROWS, size.lines - 10)))
         if box.note and not menu:
             lines.append((1 + cells(box.note), " " + paint("hint", box.note)))
-        elif not menu and (keys := "  ".join(hints(box))):
-            lines.append((1 + cells(keys), " " + paint("hint", keys[: box.width])))
-    lines = [(used, f"{line}{CLEAR_RIGHT}{RESET}") for used, line in lines]  # every row clears what an older drawing left beside it
+        elif not menu and (keys := "  ".join(hints(box))[: box.width]):
+            split = (hint.partition(" ") for hint in keys.split("  "))  # the key, then what it does
+            lines.append((1 + cells(keys), " " + "  ".join(key + paint("hint", f" {text}\x1b[22m") for key, _, text in split)))
+    clear = lambda used: CLEAR_RIGHT * (used < size.columns)  # a full row has nothing beside it, and its last cell would go
+    lines = [(used, f"{line}{clear(used)}{RESET}") for used, line in lines]  # every row clears what an older drawing left beside it
     below = "\x1b[B\x1b[J\x1b[A" * (stale > len(lines))  # what is left of a taller drawing
     after = f"\r\n{CLEAR_DOWN}\r\n" if final else "\r" + below  # an empty line sets the finished box apart from what follows
     stale = 0
@@ -543,26 +544,20 @@ async def run(box: Box) -> str | None:
 
 
 @extensible
-def status() -> dict[str, Item]:
-    """All status items by name. Extensions add theirs to the result."""
-    return {}
-
-
-@extensible
-def visible() -> list[str]:
-    """The status items drawn above the session's input box, in order: here all that `status` has and that are not `off`."""
-    return [item.text for item in status().values() if item.text and not item.off]
+def above(box: Box) -> list[str]:
+    """Rows drawn right above the box, each styled by whoever adds it and no wider than `box.width`: here none."""
+    return []
 
 
 @extensible
 def notes() -> list[str]:
-    """Rows drawn above the status, such as messages that wait to be sent. Extensions add theirs to the result."""
+    """Rows drawn in the hint style over those of `above`, such as messages that wait to be sent. Extensions add theirs to the result."""
     return []
 
 
 @extensible
 def hints(box: Box) -> list[str]:
-    """What the keys do now, in a row under the session's box while no menu is there. Extensions change the result."""
+    """What the keys do now, in a row under the session's box while no menu is there: each a key, a space and a text. Extensions change the result."""
     if box.label or box.choices is not None:
         return []
     if box.text:
@@ -572,8 +567,8 @@ def hints(box: Box) -> list[str]:
 
 @extensible
 def refresh() -> None:
-    """Ask for the status again and draw the box on screen with it. Call it after anything that changes the status."""
-    bar[:] = visible()
+    """Draw the box on screen again. Call it after anything that changes what is shown around the box;
+    an extension that keeps what it shows there asks for it again in a `@before`."""
     if boxes:
         draw(boxes[-1])
 
@@ -623,7 +618,7 @@ def cleared(call: Call) -> None:
 def read_on(call: Call) -> None:
     """The box takes input during an answer: a command entered then runs at once.
 
-    Its status is from when the answer began, and is asked for again at the end.
+    What is shown around it is from when the answer began, and is asked for again at the end.
     """
     if boxes:
         kernel.turn.add_done_callback(lambda turn: refresh())

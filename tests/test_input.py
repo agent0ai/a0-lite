@@ -77,12 +77,6 @@ class InputTest(unittest.TestCase):
         self.assertEqual(typed("/he", "<down>", "<down>", "<enter>").result, "/help")
         self.assertEqual(typed("/he", "<up>", "<enter>").result, "/help")
 
-    def test_status_items_fill_rows_without_being_broken(self):
-        pack = box_module.pack
-        self.assertEqual(pack(["aaa", "bbb"], 20), ["aaa  bbb"])
-        self.assertEqual(pack(["aaaa", "bbbbbbbb", "cc"], 10), ["aaaa  cc", "bbbbbbbb"])  # a short one fills the gap
-        self.assertEqual(pack(["aaaaaaaaaaaaaa", "bb"], 10), ["aaaaaaaaaa", "bb"])  # too wide: its own row, cut
-
     def test_dialog_can_take_keys_before_the_box_does(self):
         seen = []
         box = Box(label="List", choices=[("a", ""), ("b", "")], on_key=lambda box, key: seen.append(key) or key != "down")
@@ -90,6 +84,36 @@ class InputTest(unittest.TestCase):
             press(box, key)
         insert(box, " ")
         self.assertEqual((seen, box.pick, box.text), (["left", "down", " "], 1, ""))  # only Down was left to the box
+
+    def test_highlighted_entry_shows_its_description_in_full_within_the_height(self):
+        long = "one two three four five six seven eight nine ten eleven twelve"
+        box = Box(label="List", choices=[(f"n{i}", long if i % 2 else "short") for i in range(12)])
+        shown = lambda height=6, columns=31: [box_module.CODE.sub("", text).rstrip("│┃").rstrip() for _, text in box_module.listing(box, columns, height)]
+        cut = " n1   one two three four five"
+        self.assertEqual(shown()[:3], [" n0   short", cut, " n2   short"])  # not highlighted: one row, cut off
+        press(box, "down")
+        full = [" n1   one two three four", "      five six seven eight", "      nine ten eleven twelve"]
+        self.assertEqual(shown(), [" n0   short", *full, " n2   short", " n3   one two three four five"])  # entries below gave up two rows
+        for key in ["down"] * 11 + ["up"] * 12:  # through the list and back: never higher or wider than allowed, the highlight in view and in full
+            press(box, key)
+            drawn, at = shown(), box.pick
+            self.assertTrue(len(drawn) <= 6 and all(len(row) <= 29 for row in drawn), drawn)
+            row = next(i for i, row in enumerate(drawn) if row[1:].startswith(f"n{at} "))
+            self.assertEqual(" ".join(row[6:] for row in drawn[row : row + (3 if at % 2 else 1)]), long if at % 2 else "short")
+        self.assertEqual(shown()[1], cut)  # at the start again, and the first entry is short
+        box.pick = 11  # the last one: the entries above give up their rows
+        self.assertEqual(shown()[-4:], [" n10  short", " n11  one two three four", *full[1:]])
+        box.pick = 1
+        self.assertEqual(shown(height=2), [" n1   one two three four", full[1]])  # at most half of the height on top of its row
+        self.assertEqual(shown(columns=21)[:2], [" n0   short", " n1   one two three"])  # too narrow to read in: cut off as the others
+        box.choices = box.choices[:2]
+        self.assertEqual(shown(height=20), [" n0  short", " n1  one two three four five", "     six seven eight nine", "     ten eleven twelve"])  # a short list just grows
+        self.assertNotIn("│", "".join(text for _, text in box_module.listing(box, 30, 20)))  # and all of it is in view: no scrollbar
+        box = Box(label="List", choices=[(f"n{i}", "") for i in range(12)])
+        bars = lambda: "".join("#" if box_module.STYLE["thumb"] in text.rsplit("\x1b[", 1)[-1] else "." for _, text in box_module.listing(box, 30, 6))
+        seen = [bars()] + [press(box, "down") or bars() for _ in range(11)]  # a scrollbar in the last column, moving with the list
+        self.assertEqual((seen[0], seen[5], seen[8], seen[11]), ("###...", "###...", ".###..", "...###"))
+        self.assertTrue(all(used == 30 and box_module.CODE.sub("", text)[-2:] in (" │", " ┃") for used, text in box_module.listing(box, 30, 6)))
 
     def test_dialog_picks_one_of_its_choices(self):
         box = Box(label="Fruit", choices=[("apple", "red"), ("banana", "yellow"), ("cherry", "red")])

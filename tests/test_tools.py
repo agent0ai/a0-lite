@@ -94,7 +94,7 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(answer["content"].endswith("HI\n</tool_response>" if model == "plain" else "HI"))
             self.assertEqual(call["content"], "On it." if model == "plain" else "")
             turn = "\n".join(text for (text,) in self.written)  # replies and steps as they come, then the line
-            self.assertRegex(turn, rf"^\n?(On it\.\n\n)?● hi\n\nit said [^✔]*\n\n✔ Done\. {model} 0s ↻2$")
+            self.assertRegex(turn, rf"^\n?(On it\.\n\n)?⬢ hi\n\nit said [^✔]*\n\n✔ Done \d\d:\d\d {model} 0s ↻2$")
         self.agent.messages.clear()
         self.written.clear()
         replies = [ConnectionResetError("reset"), {"role": "assistant", "content": "Whole."}]
@@ -219,11 +219,11 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         progress.state("Thinking")
         progress.stream("\nOne\n\n```\ncode\n\n| a | b |\nmore\n```\n| a | b |\n|---|---|\n| 1 ")
         progress.flow()  # what is whole is written: not the table that may grow
-        self.assertRegex("\n".join(progress.rows()), r"^a +. b\n─+┼─+\n1[ │]*\n\n. Writing\.\.\. 0s ↻1 ↑2k ↓40$")
+        self.assertRegex("\n".join(progress.rows()), r"^a +b\n━+ +━+\n1 *\n\nWriting\.\.\. 0s ↻1 ↑2k ↓40$")
         progress.end("Interrupted")
         written = "\n".join(text for text, *_ in self.written[-5:])
         code = r"One\n\n  code\n  ?\n  \| a \| b \|\n  more"
-        self.assertRegex(written, rf"^Looking\.\n\n▲ a long x+…  1m 15s\n\n{code}\na +. b\n─+┼─+\n1[ │]*\n\n■ Interrupted\. 0s ↻1 ↑2k ↓40$")
+        self.assertRegex(written, rf"^Looking\.\n\n⬢ a long x+…  1m 15s\n\n{code}\na +b\n━+ +━+\n1 *\n\n■ Interrupted \d\d:\d\d 0s ↻1 ↑2k ↓40$")
         self.assertEqual((progress.rows(), progress.steps), ([], []))
         progress.stream("Whole.\n\n")
         progress.flow()
@@ -249,7 +249,7 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         text = "# Title\n**bold** and `code`, a_b stays\n- one two three\n```\nx = 1\n```\n| A | B |\n|---|---|\n| 1 | long words here |"
         self.assertEqual(
             list(markdown.render(text, 40)),
-            ["Title", "bold and code, a_b stays", "• one two three", "  x = 1", "A │ B", "──┼────────────────", "1 │ long words here"],
+            ["Title", "bold and code, a_b stays", "• one two three", "  x = 1", "A  B", "━  ━━━━━━━━━━━━━━━", "1  long words here"],
         )
         self.assertEqual(markdown.render("- one two three", 10), ("• one two", "  three"))
         narrow = markdown.render("| Name | Words |\n|---|---|\n| first | " + "word " * 6 + "|", 15)  # no room for columns

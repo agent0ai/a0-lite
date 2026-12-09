@@ -12,7 +12,6 @@ from core.extensions import Call, after, before, extensible
 
 from . import agent, context, header, llm, skills
 from . import input as box
-from .input import Item
 
 LIMITS = {"compact": 150_000, "limit": 200_000}  # tokens: where compaction starts, and what the model takes at most
 counted = (0, 0)  # how many messages the provider last counted, and the tokens it counted for them
@@ -78,7 +77,7 @@ async def replied(call: Call) -> None:
 
 @after("extensions.agent.keep")
 def kept(call: Call) -> None:
-    """The size follows the conversation during a turn: a reply brings the provider's count, and the status shows it at once."""
+    """The size follows the conversation during a turn: a reply brings the provider's count, and what is shown around the box is drawn again."""
     global counted
     if call.args[0]["role"] == "assistant" and (tokens := llm.usage.get("total_tokens")):
         counted = (len(agent.messages), tokens)
@@ -90,11 +89,6 @@ def kept(call: Call) -> None:
 def forget(call: Call) -> None:
     global counted
     counted = (0, 0)
-
-
-@after("extensions.input.status", order=1)  # behind the model
-def show_size(call: Call) -> None:
-    call.result["context"] = Item("⊞ " + short(size()), "Context size")
 
 
 @command("compact", "Summarize the conversation to free context: compact [what to keep]")

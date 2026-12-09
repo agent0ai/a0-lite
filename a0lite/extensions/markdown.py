@@ -62,30 +62,30 @@ def table(lines: list[str], width: int) -> list[str]:
     every cell beside the head of its column.
     """
     grid = [[cell.strip() for cell in line.strip().strip("|").split("|")] for line in lines]
-    head, count = [each(plain(cell), "primary", bold=True) for cell in grid[0]], len(grid[0])
+    head, count = [each(plain(cell), "highlight", bold=True) for cell in grid[0]], len(grid[0])
     body = [[inline(cell) for cell in (row + [""] * count)[:count]] for row in grid[2:]]
     widths = [max(1, *(box.cells(row[column]) for row in [head, *body])) for column in range(count)]
-    while sum(widths) + 3 * (count - 1) > width and max(widths) > NARROW:  # the widest column gives way first
+    while sum(widths) + 2 * (count - 1) > width and max(widths) > NARROW:  # the widest column gives way first
         widths[widths.index(max(widths))] -= 1
     out = []
-    if sum(widths) + 3 * (count - 1) > width:
+    if sum(widths) + 2 * (count - 1) > width:
         labels = max(map(box.cells, head))
         for row in body:
             for label, cell in zip(head, row):
                 label += " " * (labels - box.cells(label) + 2)
                 out += wrapped(cell, width, label, " " * (labels + 2))
-            out.append(ui.paint("─" * min(width, 40), "muted"))
+            out.append(ui.paint("─" * min(width, 40), "rule"))
         return out[:-1]
-    bar, rule = ui.paint(" │ ", "muted"), ui.paint("─┼─".join("─" * size for size in widths), "muted")
+    strong, thin = (ui.paint("  ".join(line * size for size in widths), "rule") for line in "━─")
     tall = False
     for row in [head, *body]:
         columns = [wrapped(cell, size) for cell, size in zip(row, widths)]
         tall = tall or max(map(len, columns)) > 1
         for index in range(max(map(len, columns))):
             texts = [column[index] if index < len(column) else "" for column in columns]
-            out.append(bar.join(text + " " * (size - box.cells(text)) for text, size in zip(texts, widths)).rstrip())
-        out.append(rule)
-    return [row for index, row in enumerate(out[:-1]) if tall or row is not rule or index == 1]  # rules between rows of several lines
+            out.append("  ".join(text + " " * (size - box.cells(text)) for text, size in zip(texts, widths)).rstrip())
+        out.append(strong if row is head else thin)
+    return [row for row in out[:-1] if tall or row is not thin]  # thin lines only between rows of several lines
 
 
 @extensible

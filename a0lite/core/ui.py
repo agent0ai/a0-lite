@@ -9,20 +9,27 @@ COLORS = {  # SGR codes by role, shared by all extensions
     "primary": "39",  # main text
     "highlight": "38;2;180;190;254",
     "muted": "2",  # secondary text
-    "success": "32",
-    "error": "31",
+    "success": "38;2;166;227;161",  # the green of the palette
+    "error": "38;2;243;139;168",  # its red
     "warning": "33",  # what the user should look at, and nothing has failed
-    "userbg": "48;5;236",  # background of what the user types
+    "red": "38;2;243;139;168",  # a palette of pastels, for telling the parts of something apart
+    "orange": "38;2;250;179;135",
+    "yellow": "38;2;249;226;175",
+    "green": "38;2;166;227;161",
+    "blue": "38;2;137;180;250",
+    "purple": "38;2;203;166;247",
+    "rule": "38;2;88;91;112",  # a line: a gray of its own, as dimmed glyphs that touch show lighter spots
+    "userbg": "48;2;52;57;70",  # background of what the user types, a blue gray
     "bar": "48;5;243",  # a cell filled with a muted gray: terminals do not dim a reversed cell
 }
 
 
 @extensible
 def paint(text: str, color: str, bold: bool = False) -> str:
-    """Text in a color from COLORS, plain when stdout is not a terminal."""
+    """Text in a color from COLORS, or in the SGR codes given in place of a name, plain when stdout is not a terminal."""
     if not sys.stdout.isatty():
         return text
-    return f"\x1b[{'1;' * bold}{COLORS[color]}m{text}\x1b[0m"
+    return f"\x1b[{'1;' * bold}{COLORS.get(color, color)}m{text}\x1b[0m"
 
 
 @extensible

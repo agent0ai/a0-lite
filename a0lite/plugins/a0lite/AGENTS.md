@@ -12,8 +12,8 @@ The plugins A0 Lite ships with, under the author `a0lite`: features that work li
 | `codex` | `codex.py` | A ChatGPT subscription as a provider: the sign-in, its tokens, the Responses API of Codex |
 | `goal` | `goal.py`, and `prompts/goal.md` | `/goal`: an objective the agent is asked about after every turn until it rests |
 | `transcript` | `transcript.py` | `/transcript`: the whole conversation with tool calls and results |
-| `image` | `image.py` | `/image`: show the model an image file |
-| `status` | `statusline.py`, `title.py`, `cache.py` | `/statusline`: which status items are shown and in what order; `/title`: a name for the chat; the prompt cache share, in `/context` and as a status item that is off |
+| `image` | `image.py`, `refused.py` | `/image`: show the model an image file; images a model refuses are taken out of the conversation |
+| `status` | `statusline.py`, `title.py` | The status line above the input box, its items and their look; `/statusline`: which items are shown and in what order; `/title`: a name for the chat |
 | `update` | `update.py` | `/update`: a newer A0 Lite is looked for in the background, offered at the next start and installed |
 
 ## Local Contracts
@@ -54,7 +54,7 @@ The plugins A0 Lite ships with, under the author `a0lite`: features that work li
 - `goal <text>` sets a goal and makes it active. `goal pause`, `finish` and `fail` let it rest in that state (`RESTS`), `goal resume` makes it active again, `goal clear` takes it away, `goal edit` puts `/goal <text>` into the session's input box to be changed, `goal limit <rounds>` saves `goal.limit` to the config, and `goal` alone writes the goal and its state. A whole argument that is one of these words (`WORDS`) is the word; anything else is the text of a new goal. Without a goal the words raise. The agent rests its own goal from its shell with the same command.
 - While the goal is active, `ask()` has the agent answer `config.prompt("goal")`, its `{goal}` replaced by the text, after every turn that ends: a round, written as `Goal round 3`. It asks nothing while a message is being answered, a wait runs, or messages of `steer.py` wait or are queued, which come first.
 - The goal is paused, with a line saying why, after `limit()` rounds in a row (`LIMIT`, 50, or `goal.limit` in the config) and after `STALLED` (2) rounds in a row that were answered without a tool call. A turn that is interrupted or fails pauses it too. Setting or resuming a goal starts the count again.
-- It adds `◎ <start of the text>` to the status, with the state in brackets unless it is active.
+- It adds the item `goal`, `◎ <start of the text>` with the state in brackets unless it is active, to the status line of the `status` plugin, whose `items` it extends by name; `Item` is imported where that runs, so the goal works with that plugin off.
 
 ### Transcript (`transcript/extensions/transcript.py`)
 
@@ -65,24 +65,27 @@ The plugins A0 Lite ships with, under the author `a0lite`: features that work li
 
 - `image <path>` attaches an image file (the types of `paste.IMAGES`) for the model with `agent.attach`: a line of text naming the path, then the image. Typed by the user it goes with the next message; called by the agent from its shell it arrives behind the tool result. A relative path is relative to the working directory of the session, not of the shell that calls.
 
+### Refused images (`image/extensions/refused.py`)
+
+- A model that takes no images, or only a few, refuses every request of a conversation that holds one too many, so the conversation would be stuck from that image on, however it got there: pasted, dropped, or attached with `image`. `recover` (`@after` of `llm.complete`, ahead of the other extensions behind it) gets such a conversation going again.
+- It acts on a request that failed because the provider turned it down (`refusal`: a `RuntimeError` that is not `llm.Unavailable`) while its messages hold images. It takes out the images of the messages since the model's last reply and sends the request again with `call.func`; when that is refused too, it takes out the older ones as well and sends it once more. The newer ones go first because that leaves the conversation as the provider has cached it, and is all a model needs that only had one image too many.
+- Each image is replaced where it was by the text `REMOVED`, which tells the model that the image is gone and that it should load no more. Nothing else is added to the conversation.
+- When the request is answered, the user reads how many messages lost their images, and a chat that is on disk gets the conversation without them (`agent.restart`, which keeps the file with them beside it as `messages.<n>.jsonl`).
+- A request that is refused without any image as well was not refused for the images: they are put back and the first error is raised. So are they when the retry is interrupted or the provider cannot be reached. At most two further requests are sent, which matters where a provider limits failed requests per minute.
+
 ### Status line (`status/extensions/statusline.py`)
 
-- The default order of the status items is that of their `order`: `model` (0), `context` (1), `cwd` (2), `title` (3), `goal` (4), `wait` (5), `cache` (6). An item that is `off` by itself, as `cache` is, starts under the line.
-- Config: `status` holds `order`, the names of the shown items in their order, and `off`, the names of those not shown. `arranged()` applies it to the items there are: an item the config does not name is shown, behind the ordered ones, or is off when its `Item` says `off`. It extends `extensions.input.visible`; `status()` itself keeps every item.
+- The status line is this plugin's, whole (Zen 15): short items in rows right above the input box, which knows nothing of it and only offers the place (`input.above`). With the plugin off there is no status line.
+- `items()` returns all status items by name, each an `Item(text, title, off)`: `text` is the one short line that is shown and starts with the item's mark, `title` what the item is called where items are listed, the name when it is empty, and `off` says that the item is not shown until the user turns it on. Here it holds what the bundled extensions have to show: `cwd` (the home directory as `~`), `model` (`✻ <model id>`, the id from its last `/` on), `context` (`⊞ <size>`, `compact.size()` in full thousands), `wait` (`⏳ <minutes>m` while one runs) and `cache` (`↺ 97%`, the share `extensions/cache.py` counted, off). A plugin adds its item with `@after("plugins.a0lite.status.extensions.statusline.items", order=...)` and `call.result["name"] = Item(text, "Title")`; it always sets it, empty when it has nothing to show, so the item can be listed and arranged; an empty one is not drawn. The default order is that of `items()`, then the added ones by `order`: `title` (0), `goal` (1).
+- `ask` (`@before` of `input.refresh`) asks for the items and keeps the texts that are drawn, in order, as `bar`: they are asked for when the box is refreshed, not on every key. `draw` (`@after` of `input.above`) adds them as rows: an item in `STYLE["hint"]` of the input box behind its first character in `highlight`, its mark, such as `✻`, or the `~` or `/` a path starts with. `pack(texts, width)` lays them out in rows, each returned as its texts, which are drawn two spaces apart: a text is never broken, it joins the first row that still has room, so a short one can move up past a long one, and otherwise starts a new row; one wider than the terminal gets a row of its own and is cut.
+- Config: `status` holds `order`, the names of the shown items in their order, and `off`, the names of those not shown. `arranged()` applies it to the items there are: an item the config does not name is shown, behind the ordered ones, or is off when its `Item` says `off`, as `cache` is; `items()` itself keeps every item.
 - While the dialog is open its rows are `draft`, which `arranged()` returns in place of the saved arrangement, and every move calls `input.refresh()`: the status above the dialog shows the line as it would be saved. Leaving the dialog brings back the saved one.
 - `statusline` opens a dialog listing the items by title, each shown one with its position, then a line as wide as the list, in `muted` as it is not an item, then those turned off. The entries are composed here, position and line included; the list gets them as plain texts. While a filter is typed, Left and Right move in it instead. Left and Right carry the highlighted item up and down, across the line too; the line does not move. Enter saves the arrangement to the config, Escape leaves it as it was. Where the user cannot be asked the command writes the arrangement. `statusline <item> ...` saves the named items as the ones shown, in that order, turns the others off and writes the arrangement; a name that is no item is an error.
 
 ### Title (`status/extensions/title.py`)
 
 - `title <text>` names the current chat: the text is kept as `title` in the chat's `meta` and saved with it; a chat not on disk yet is not written for it. `title` alone opens a dialog with the current title to edit, as `model` and `provider` ask for theirs; where the user cannot be asked, or when the dialog is left or changes nothing, it writes the current one. Outside a session there is no chat and it fails.
-- The status shows it as `T <title>` with a bold `T`, behind the working directory. A status item that styles part of itself adds to the style of the row, `STYLE["hint"]`, and restores it afterwards: bold is switched off with code `22`, which also ends the dimming, so the hint style follows it.
-
-### Cache (`status/extensions/cache.py`)
-
-- The status item `cache`, off until the user turns it on in `/statusline`, shows `↺ 97%`: of the tokens the provider had already seen of this conversation, the share it took from its prompt cache, over all requests since the conversation began. It is empty until a second request was counted, and for a provider that does not report its cache.
-- `count` runs behind every `llm.complete`. A request is measured against `seen`, the prompt tokens of the request before it: only what a provider was sent can be cached, so the reply it wrote and what is new in a request are no miss, and the first request counts nothing. The cached tokens are `usage.prompt_tokens_details.cached_tokens`, or `usage.prompt_cache_hit_tokens`.
-- `/context` gets two lines more (`@after` of `compact.report`), under an empty one and `Prompt cache hits, of the tokens the provider had seen before:`: `Last request` and `Conversation`, each as the share, the tokens from the cache and the tokens seen before, `97% 41k of 42k`. Nothing is added while nothing is counted.
-- The count starts again with a new or loaded chat and with a compaction (`agent.restart`), where the conversation and its cache begin anew. It is not kept on disk. A change of model is not a reset: what the new model has not cached shows as the miss it is.
+- It adds the item `title`, `T <title>`, to `items`.
 
 ### Update (`update/extensions/update.py`)
 

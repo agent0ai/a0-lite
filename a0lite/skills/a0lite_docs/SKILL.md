@@ -86,9 +86,9 @@ The paths are relative to the installation, the folder two levels above this fil
 | `../README.md` | Short introduction for users |
 | `../AGENTS.md` | The project: its rules (Zen), layout, config hierarchy, boot, installation |
 | `core/AGENTS.md` | The kernel: the extension system (`@extensible`, `@before`, `@after`), commands, text in and out |
-| `extensions/AGENTS.md` | Every bundled extension and the rules for writing one: input box and dialogs, status line, chats, config, models, agent, tools, skills, sessions, compaction |
+| `extensions/AGENTS.md` | Every bundled extension and the rules for writing one: input box and dialogs, chats, config, models, agent, tools, skills, sessions, compaction |
 | `plugins/AGENTS.md` | How a plugin is laid out, turned on and off, and installed |
-| `plugins/a0lite/AGENTS.md` | The bundled plugins: `acp`, `codex`, `goal`, `transcript`, `image`, `status`, `update` |
+| `plugins/a0lite/AGENTS.md` | The bundled plugins: `acp`, `codex`, `goal`, `transcript`, `image`, `status` (the status line and how a plugin adds an item to it), `update` |
 | `prompts/` | The prompts that are sent: `system.md`, `compaction.md`, `tools.md`, `steer.md`; a plugin brings its own, as `goal` does |
 
 ## Changing A0 Lite

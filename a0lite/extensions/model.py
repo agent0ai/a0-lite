@@ -5,10 +5,10 @@ import os
 
 from core import config, ui
 from core.commands import command
-from core.extensions import Call, after, extensible
+from core.extensions import extensible
 
 from . import agent, llm
-from .input import Box, Item, asking, draw, run
+from .input import Box, asking, draw, run
 
 
 def choice(label: str, choices: list[tuple[str, str]], current: str | None) -> Box:
@@ -58,12 +58,6 @@ async def choose_model(provider: llm.Provider) -> str | None:
         return await run(box)
     finally:
         filling.cancel()
-
-
-@after("extensions.input.status")
-def show_model(call: Call) -> None:
-    name = config.load().get("model", "")
-    call.result["model"] = Item(name and "✻ " + name.rpartition("/")[2], "Model")
 
 
 @command("provider", "Choose the provider: provider, or provider <name>")

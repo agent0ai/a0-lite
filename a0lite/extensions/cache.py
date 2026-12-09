@@ -2,9 +2,8 @@
 
 from core.extensions import Call, after
 
-from extensions import llm
-from extensions.compact import short
-from extensions.input import Item
+from . import llm
+from .compact import short
 
 seen = 0  # tokens of the last request: what the provider can have cached when the next one comes, a reply is not
 known = cached = 0  # over the conversation: the tokens that were seen before, and those of them that came from the cache
@@ -33,11 +32,6 @@ def reset(call: Call) -> None:
     global seen, known, cached, last
     seen = known = cached = 0
     last = (0, 0)
-
-
-@after("extensions.input.status", order=6)  # behind the wait
-def show(call: Call) -> None:
-    call.result["cache"] = Item(f"↺ {100 * cached // known}%" if known else "", "Cache hits", off=True)
 
 
 @after("extensions.compact.report")

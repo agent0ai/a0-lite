@@ -1,4 +1,4 @@
-"""The working directory: in the status above the input box, in the system prompt, and `/cwd` to move the session."""
+"""The working directory: in the system prompt, and `/cwd` to move the session."""
 
 import os
 import sys
@@ -7,13 +7,7 @@ from pathlib import Path
 from core.commands import command
 from core.extensions import Call, after
 
-from . import agent, commands, header
-from .input import Item
-
-
-@after("extensions.input.status", order=2)  # behind the context size
-def show_cwd(call: Call) -> None:
-    call.result["cwd"] = Item(header.short(Path.cwd()), "Working directory")
+from . import agent, commands
 
 
 @after("extensions.agent.sections", order=-1)  # ahead of what depends on it

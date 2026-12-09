@@ -1,18 +1,19 @@
-"""`/title`: a name for the chat, kept with it and shown in the status above the input box."""
+"""`/title`: a name for the chat, kept with it and shown in the status line."""
 
 from core import ui
 from core.commands import command
 from core.extensions import Call, after
 
 from extensions import agent, chat
-from extensions.input import STYLE, Box, Item, asking, run
+from extensions.input import Box, asking, run
+
+from .statusline import Item
 
 
-@after("extensions.input.status", order=3)  # behind the working directory
+@after("plugins.a0lite.status.extensions.statusline.items")
 def show_title(call: Call) -> None:
     name = chat.meta.get("title", "")
-    text = name and f"\x1b[1mT\x1b[22;{STYLE['hint']}m {name}"  # a bold T in the status style, then bold off
-    call.result["title"] = Item(text, "Chat title")
+    call.result["title"] = Item(name and f"T {name}", "Chat title")
 
 
 @command("title", "Name this chat: title, or title <text>")

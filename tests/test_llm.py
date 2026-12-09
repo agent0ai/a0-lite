@@ -48,6 +48,22 @@ class Model(BaseHTTPRequestHandler):
 
 
 
+class Picky(BaseHTTPRequestHandler):
+    """A model that refuses a conversation with more images than `limit`, or every one while `broken`; else it counts them."""
+
+    limit, broken, asked = 0, False, 0
+
+    def do_POST(self):
+        Picky.asked += 1
+        text = self.rfile.read(int(self.headers["Content-Length"])).decode()
+        self.send_response(400 if Picky.broken or text.count("image_url") // 2 > Picky.limit else 200)
+        self.end_headers()
+        self.wfile.write(f"data: {json.dumps({'choices': [{'delta': {'content': str(text.count('data:image'))}}]})}\n\n".encode())
+
+    def log_message(self, *args):
+        pass
+
+
 def token(expires: float) -> str:
     """An access token of the account `acct` the way ChatGPT signs them, without the signature."""
     said = {"exp": expires, "https://api.openai.com/auth": {"chatgpt_account_id": "acct"}}
@@ -205,6 +221,48 @@ class LlmTest(unittest.TestCase):
             {"type": "function_call_output", "call_id": "c1", "output": "done"},
         ])
 
+    def test_images_a_model_refuses_are_removed_the_newest_first_and_the_request_is_sent_again(self):
+        import extensions.agent as agent
+        import extensions.chat as chat
+        import plugins.a0lite.image.extensions.refused as refused
+        from extensions.paste import picture
+
+        server = HTTPServer(("127.0.0.1", 0), Picky)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.config.save({"provider": "test", "model": "a", "providers": {"test": {"url": f"http://127.0.0.1:{server.server_port}", "key": ""}}})
+        written = []
+        extensions.before("core.ui.write")(lambda call: setattr(call, "result", written.append(call.args[0])))
+        shown = {"role": "user", "content": [{"type": "text", "text": "see"}, picture("image/png", b"x")]}
+        removed = [{"type": "text", "text": "see"}, {"type": "text", "text": refused.REMOVED}]
+
+        def ask(limit: int, broken: bool = False) -> tuple:
+            """A conversation of an image, a reply and two more images, sent to a model that takes `limit` of them."""
+            Picky.limit, Picky.broken, Picky.asked = limit, broken, 0
+            chat.new()
+            chat.save()
+            for message in (shown, {"role": "assistant", "content": "ok"}, shown, shown):
+                agent.keep(json.loads(json.dumps(message)))
+            try:
+                reply = asyncio.run(self.llm.complete(agent.messages, lambda text: None))["content"]
+            except RuntimeError as error:
+                reply = str(error)[:21]
+            saved = [message["content"] for message in chat.lines(chat.folder() / "messages.jsonl")]
+            return reply, Picky.asked, [message["content"] == removed for message in agent.messages if message["role"] == "user"], saved
+
+        reply, asked, gone, saved = ask(3)  # takes them all
+        self.assertEqual((reply, asked, gone, written), ("3", 1, [False, False, False], []))
+        reply, asked, gone, saved = ask(1)  # too many: without those since its last reply it answers, and the older one stays
+        self.assertEqual((reply, asked, gone), ("1", 2, [False, True, True]))
+        self.assertEqual((saved, written), ([shown["content"], "ok", removed, removed], ["The model refused the images of this conversation: 2 removed."]))
+        self.assertEqual(len(list(chat.folder().glob("messages.*.jsonl"))), 1)  # the conversation with them is kept beside
+        reply, asked, gone, saved = ask(0)  # takes none: the older one goes too
+        self.assertEqual((reply, asked, gone, saved), ("0", 3, [True, True, True], [removed, "ok", removed, removed]))
+        reply, asked, gone, saved = ask(3, broken=True)  # refused for another reason: nothing is removed
+        self.assertEqual((reply, asked, gone), ("test answered 400: da", 3, [False, False, False]))
+        self.assertEqual((saved[0], len(written)), (shown["content"], 2))
+
     def test_params_of_provider_and_model_merge_across_roots_and_are_set_by_path(self):
         import extensions.params as params
 
@@ -289,8 +347,8 @@ class LlmTest(unittest.TestCase):
         self.assertFalse(session.running("nobody"))
 
     def test_cache_hits_are_counted_of_what_the_provider_had_seen_before(self):
-        import plugins.a0lite.status.extensions.cache as cache
         import plugins.a0lite.status.extensions.statusline as statusline
+        import extensions.cache as cache
         import extensions.compact as compact
         import extensions.input as box
 
@@ -300,7 +358,7 @@ class LlmTest(unittest.TestCase):
             if hit is not None:
                 self.llm.usage["prompt_tokens_details"] = {"cached_tokens": hit}
             cache.count(None)
-            return box.status()["cache"].text
+            return statusline.items()["cache"].text
 
         self.assertEqual(request(1000, 0), "")  # the first request: nothing was there to be cached
         self.assertEqual(request(1500, 1000), "↺ 100%")  # all 1000 sent before; the reply and what is new are no miss
@@ -308,10 +366,19 @@ class LlmTest(unittest.TestCase):
         self.assertEqual(request(2100, None), "↺ 40%")  # a provider that does not say
         self.assertEqual(compact.report()[-2:], ["Last request    0% 0k of 1k", "Conversation   40% 1k of 2k"])
         self.assertIn("cache", statusline.arranged()[1])  # counted, and shown only once the user turns it on
-        self.assertNotIn("↺ 40%", box.visible())
+        box.refresh()
+        self.assertNotIn("↺ 40%", "".join(box.above(box.Box())))
+        self.assertRegex(box.above(box.Box())[0], r"^\S+m/\x1b\[39;2m\S+/work\x1b\[22m  \S+m⊞\x1b\[39;2m 0k\x1b\[22m$")  # the status line: an item's mark stands out
         cache.reset(None)
-        self.assertEqual(box.status()["cache"].text, "")
+        self.assertEqual(statusline.items()["cache"].text, "")
         self.assertNotIn("Prompt cache", "\n".join(compact.report()))
+
+    def test_status_items_fill_rows_without_being_broken(self):
+        from plugins.a0lite.status.extensions.statusline import pack
+
+        self.assertEqual(pack(["aaa", "bbb"], 20), [["aaa", "bbb"]])
+        self.assertEqual(pack(["aaaa", "bbbbbbbb", "cc"], 10), [["aaaa", "cc"], ["bbbbbbbb"]])  # a short one fills the gap
+        self.assertEqual(pack(["aaaaaaaaaaaaaa", "bb"], 10), [["aaaaaaaaaa"], ["bb"]])  # too wide: its own row, cut
 
     def test_compaction_counts_tokens_and_starts_the_conversation_over(self):
         import extensions.agent as agent

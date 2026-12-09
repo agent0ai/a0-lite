@@ -33,7 +33,7 @@ jobs:
       - name: Test
         if: steps.version.outputs.new
         run: |
-          for python in 3.11 3.12 3.13; do
+          for python in 3.12 3.13; do
             uv run --no-project --python "$python" python -m unittest discover -t . tests
           done
       - name: Release

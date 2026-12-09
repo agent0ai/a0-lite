@@ -64,7 +64,7 @@ async def receive(message: dict, reply: Callable[[dict], None]) -> None:
         output.append(f"Error: {e}\n")
         code = 1
     reply({"output": "".join(output), "code": code if isinstance(code, int) else 0})
-    box.refresh()  # the command may have changed what the status shows
+    box.refresh()  # the command may have changed what is shown around the box
 
 
 async def answer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:

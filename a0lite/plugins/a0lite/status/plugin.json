@@ -1,7 +1,7 @@
 {
   "name": "a0lite/status",
   "title": "Status line",
-  "description": "/statusline orders the status items, /title names the chat, and the prompt cache share is counted",
+  "description": "The status line above the input box; /statusline chooses and orders its items, /title names the chat",
   "version": "0.1.0",
   "a0lite": ">=0.1"
 }
