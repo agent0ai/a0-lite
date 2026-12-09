@@ -1,0 +1,61 @@
+"""Built-in commands."""
+
+import os
+import sys
+from pathlib import Path
+
+from core import config, kernel, paths, ui
+from core.commands import command, list_commands
+from core.extensions import Call, after, extensible
+
+from . import agent, header
+
+
+@after("core.commands.list_commands", order=1000)  # behind all that add theirs
+def sort(call: Call) -> None:
+    """Commands are listed in alphabetical order wherever they are listed."""
+    call.result = dict(sorted(call.result.items()))
+
+
+@command("help", "List commands", "?")
+def help(args: str) -> None:
+    for cmd in list_commands().values():
+        names = ", ".join("/" + name for name in (cmd.name, *cmd.aliases))
+        ui.write(f"  {ui.paint(f'{names:<20}', 'highlight')} {cmd.description}")
+
+
+@command("init", "Custom config for this dir. '/init shared' puts config directly in dir.")
+def init(args: str) -> None:
+    if args not in ("", "shared"):
+        raise ValueError("It is init, or init shared")
+    home = Path.cwd() / ".a0lite" == paths.HOME  # the home folder: its config is the global one
+    if home and args:
+        raise FileExistsError(f"{paths.HOME} is A0 Lite's own folder. Config files of this directory are stored in {paths.personal()}")
+    root = Path.cwd() / ".a0lite" if args else paths.personal(*[Path.cwd()] * (not home))
+    for name in ("extensions", "skills"):
+        (root / name).mkdir(parents=True, exist_ok=True)
+    if args:
+        config.trust(Path.cwd(), True)  # the user's own folder needs no question
+    rows = [f"Directory specific configuration initialized for {Path.cwd()}.", f"Config files stored in {root}", "Current configs hierarchy:"]
+    agent.note(f"/init {args}".strip(), "\n".join(rows + [f" - {row}" for row in header.hierarchy()]))
+
+
+@command("clear", "Clear the screen and start a new chat", "new")
+async def clear(args: str) -> None:
+    agent.idle()  # refused before the screen is gone
+    ui.clear()
+    await kernel.start()
+
+
+@command("reload", "Restart A0 Lite and load extensions again", "restart")
+@extensible
+def reload(args: str) -> None:
+    """Replace the process by a new one, started with these arguments: `chat.py` gives those that resume the chat."""
+    os.environ.clear()
+    os.environ.update(config.started)  # as the process was started, so .env files are read as on a restart
+    os.execv(sys.executable, [sys.executable, sys.argv[0], *args.split()])
+
+
+@command("exit", "Exit A0 Lite", "quit")
+def exit(args: str) -> None:
+    sys.exit()

@@ -1,0 +1,14 @@
+{
+  "providers": {
+    "a0": {"url": "https://llm.agent-zero.ai/v1", "body": {"venice_parameters": {"include_venice_system_prompt": false}}},
+    "openrouter": {"url": "https://openrouter.ai/api/v1"},
+    "venice": {"url": "https://api.venice.ai/api/v1", "body": {"venice_parameters": {"include_venice_system_prompt": false}}},
+    "openai": {"url": "https://api.openai.com/v1"},
+    "groq": {"url": "https://api.groq.com/openai/v1"},
+    "deepseek": {"url": "https://api.deepseek.com/v1"},
+    "mistral": {"url": "https://api.mistral.ai/v1"},
+    "xai": {"url": "https://api.x.ai/v1"},
+    "ollama": {"url": "http://localhost:11434/v1", "key": ""},
+    "lmstudio": {"url": "http://localhost:1234/v1", "key": ""}
+  }
+}

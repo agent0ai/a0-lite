@@ -1,0 +1,254 @@
+"""Progress: a turn of the agent, written as it happens, over one line that says where the turn stands.
+
+A reply of the model goes into the scrollback line by line as it arrives, a row per tool call when
+the call ends. What is not whole yet, the last line of a reply or a step that runs, changes above the
+input box, and under it the line: what the model does now, the model, the time taken and the tokens sent and
+received. The line is written once, when the response ends, with how it ended.
+"""
+
+import asyncio
+import shutil
+import time
+from dataclasses import dataclass, field
+from typing import Any
+
+from core import config, ui
+from core.extensions import UNSET, Call, after, before, extensible
+
+from . import markdown
+from . import input as box
+
+BUSY = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"  # ahead of what the model does now, ten states a second
+ENDS = {  # how a response ended, and with "Paused" where one stands still
+    "Done": ("✔", "primary"),
+    "Interrupted": ("■", "highlight"),
+    "Failed": ("✖", "error"),
+    "Switched": ("⇄", "highlight"),
+    "Paused": ("‖", "highlight"),
+}
+SPIN = "○◐●◑"  # the states of a running step, five a second: the fill moves through from the left
+ICONS = {True: ("●", "success"), False: ("▲", "error"), None: ("◐", "highlight")}  # how a step ended; None: it goes on
+SLOW = 10  # seconds from which a step's time is shown
+
+
+@dataclass(eq=False)
+class Step:
+    text: str
+    ok: bool | None = None
+    began: float = field(default_factory=time.monotonic)
+    took: float | None = None  # seconds, once it ended
+    _extras: dict[str, Any] = field(default_factory=dict)  # free space for extensions
+
+
+steps: list[Step] = []  # the ones that run
+together = [0, 0]  # the steps that were started together: how many they are, and how many of them are written
+reply = ""  # of the reply that is arriving, what is not written yet
+partial = False  # whether a reply is arriving
+fenced = False  # whether what is written of it ends inside a code block
+doing = ""  # what the model does now, such as "Thinking"; empty while it waits for its steps
+tail = "blank"  # how the output ends: with a "blank" line, a "step", a "reply" that goes on, or something "other"
+model = ""
+started = 0.0
+held = 0.0  # when the response came to stand still, as paused: that time is not counted
+tokens = [0, 0, 0]  # in this response: requests to the model, tokens sent, tokens received
+ticker: asyncio.Task | None = None
+
+
+def short(count: int) -> str:
+    return f"{count // 1000}k" if count >= 1000 else str(count)
+
+
+def span(seconds: float) -> str:
+    minutes, seconds = divmod(int(seconds), 60)
+    return f"{minutes}m {seconds}s" if minutes else f"{seconds}s"
+
+
+@extensible
+def row(step: Step, width: int) -> str:
+    """A step as one row: its state, its text in muted, and at the end of the row its time once that is SLOW.
+
+    A text with no room for all of it ends in `…`.
+    """
+    now = time.monotonic()
+    icon = ui.paint(SPIN[int(now * 5) % len(SPIN)], "highlight") if step.took is None else ui.paint(*ICONS[step.ok])
+    took = now - step.began if step.took is None else step.took
+    clock = span(took) if took >= SLOW else ""
+    room = max(1, width - 2 - (len(clock) + 2) * bool(clock))
+    text = step.text if box.cells(step.text) <= room else step.text[: room - 1] + "…"
+    return f"{icon} {ui.paint(text, 'muted')}" + (" " * (room - box.cells(text) + 2) + ui.paint(clock, "muted")) * bool(clock)
+
+
+def width() -> int:
+    return max(1, shutil.get_terminal_size().columns - 2)  # a column of padding on each side
+
+
+@extensible
+def line(text: str, final: bool = False) -> str:
+    """The line of the response: `text` is what the model does now behind a turning mark, or with `final`
+    how the response ended, behind the mark of that end in `ENDS`."""
+    still = final or text in ENDS
+    icon, color = ENDS.get(text, ("✻", "highlight")) if still else (BUSY[int(time.monotonic() * 10) % len(BUSY)], "highlight")
+    text += "." if still else "..."
+    facts = f"{model} {span((held if doing in ENDS else time.monotonic()) - started)}" + f" ↻{tokens[0]}" * bool(tokens[0])
+    facts += f" ↑{short(tokens[1])} ↓{short(tokens[2])}" * any(tokens[1:])
+    return f"{ui.paint(f'{icon} {text}', color)} {ui.paint(facts.strip(), 'muted')}"
+
+
+@extensible
+def rows() -> list[str]:
+    """What still changes, as lines: the running steps, the arriving reply, and last the line of the response."""
+    if not ticker:
+        return []
+    lines = [bracket(together[1] + at) + row(step, width()) for at, step in enumerate(steps)]
+    lines += [""] * bool(steps and reply) + render(reply) * bool(reply)
+    apart = tail != "blank" and not (steps and tail == "step") and tail != "reply"  # no gap between steps, none in a reply
+    return [""] * apart + lines + [""] * bool(lines) + [line(doing or "Working")]
+
+
+def update() -> None:
+    """Draw what changes again; of more than the terminal has room for, the end."""
+    box.live[:] = rows()[-max(3, shutil.get_terminal_size().lines - 12) :]
+    if box.boxes:
+        box.draw(box.boxes[-1])
+
+
+def render(text: str) -> list[str]:
+    """Part of a reply as rows, as it reads behind what is written of the reply."""
+    return [*markdown.render("```\n" * fenced + text, width())]
+
+
+def put(lines: list[str], kind: str) -> None:
+    """Write rows that are whole as output; `kind` is what `tail` is after them. A "blank" line ends a reply."""
+    global tail
+    apart = tail not in ("blank", "reply") and (kind, tail) != ("step", "step")
+    tail = kind
+    box.live[:] = rows()  # as it is under the new rows: the output draws it
+    ui.write("\n" * apart + "\n".join(lines + [""] * (kind == "blank")))
+    tail = kind
+
+
+def flow() -> None:
+    """Write what is whole of the arriving reply: its lines that ended, but no empty lines at the end,
+    which the end of the reply drops, and no rows of a table, whose columns depend on the rows to come."""
+    global reply, fenced
+    lines = reply.split("\n")[:-1]
+    inside = fenced ^ sum(line.lstrip().startswith("```") for line in lines) % 2 == 1
+    while lines and (not lines[-1].strip() or lines[-1].lstrip().startswith("|") and not inside):
+        lines.pop()
+    if lines:
+        text = "\n".join(lines)
+        rows, reply, fenced = render(text), reply[len(text) + 1 :], inside
+        put(rows, "reply")
+
+
+@before("core.ui.write")
+def wrote(call: Call) -> None:
+    global tail
+    if call.result is UNSET:  # it reaches the screen
+        tail = "blank" if not "".join(call.args[:1]).strip("\n") or call.args[0].endswith("\n") else "other"
+
+
+@after("extensions.input.echo")
+def echoed(call: Call) -> None:
+    global tail
+    tail = "blank"  # an input in the scrollback has an empty line under it
+
+
+async def animate() -> None:
+    while True:
+        await asyncio.sleep(0.1)
+        flow()
+        update()
+
+
+@extensible
+def begin() -> None:
+    """A response starts, by the model in use, and its clock runs."""
+    global ticker, model, started
+    model, started, tokens[:] = config.load().get("model", "").rpartition("/")[2], time.monotonic(), [0, 0, 0]
+    ticker = asyncio.create_task(animate())
+
+
+@extensible
+def state(text: str) -> None:
+    """Say what the model does now, such as "Thinking"; nothing with an empty text."""
+    global doing, started, held
+    now = time.monotonic()
+    started += (now - held) * (doing in ENDS)  # the clock stood still meanwhile
+    doing, held = text, now
+    update()
+
+
+@extensible
+def stream(text: str) -> None:
+    """A piece of a reply arrived. It is written or drawn with the next redraw, so at most ten times a second."""
+    global doing, reply, partial
+    doing, reply = "Writing", reply + (text if partial else text.lstrip())
+    partial = bool(reply)
+
+
+@extensible
+def count(usage: dict) -> None:
+    """A request to the model was answered: count it, and the tokens the provider counted for it."""
+    tokens[0] += 1
+    tokens[1] += usage.get("prompt_tokens", 0)
+    tokens[2] += usage.get("completion_tokens", 0)
+
+
+@extensible
+def say(text: str) -> None:
+    """A reply of the model is over: write it, or what is not written of the one that arrived."""
+    global reply, partial, fenced
+    rest = (reply if partial else text).strip()
+    rows = render(rest) if rest else []  # nothing is left of a reply that `flow` wrote to its end
+    reply, partial, fenced = "", False, False
+    put(rows, "blank")
+
+
+@extensible
+def start(text: str) -> Step:
+    """Add a running step. Its text is shown on one line: control characters dropped, white space collapsed."""
+    steps.append(step := Step(" ".join("".join(char for char in text if char.isprintable() or char.isspace()).split())))
+    update()
+    return step
+
+
+@extensible
+def group(count: int) -> None:
+    """The next `count` steps run at the same time: a bracket holds their rows together."""
+    together[:] = [count, 0]
+
+
+def bracket(at: int) -> str:
+    """The piece of the bracket beside the row at this place in the group; nothing beside a step that runs alone.
+
+    It stands in the column of padding in front of the row, which the backspace gives up.
+    """
+    if together[0] < 2:
+        return ""
+    return "\b" + ui.paint("┌" if at == 0 else "└" if at == together[0] - 1 else "│", "muted")
+
+
+@extensible
+def finish(step: Step, ok: bool | None) -> None:
+    """A step ended, well or not, and is written; with None it is left going on."""
+    step.ok, step.took = ok, time.monotonic() - step.began
+    steps.remove(step)
+    put([bracket(together[1]) + row(step, width())], "step")
+    together[1] += 1
+
+
+@extensible
+def end(outcome: str = "Done") -> None:
+    """The response is over: its line is written with how it ended, under the steps that still ran."""
+    global ticker
+    if not ticker:
+        return
+    state("")
+    ticker.cancel()
+    ticker = None
+    if partial:  # a reply that was cut off stays as far as it came
+        say("")
+    for step in steps[:]:  # cut short
+        finish(step, False)
+    put([line(outcome, final=True)], "other")

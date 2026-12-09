@@ -1,0 +1,97 @@
+"""Skills and AGENTS.md files across the config hierarchy."""
+
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from core import config, extensions, paths
+
+
+class SkillsTest(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.cwd = self.home / "work" / "project"
+        self.enterContext(mock.patch.object(paths, "HOME", self.home / ".a0lite"))
+        self.enterContext(mock.patch.object(config, "layers", None))  # a process that has read no config yet
+        self.enterContext(mock.patch.dict(sys.modules))
+        self.addCleanup(extensions._before.clear)
+        self.addCleanup(extensions._after.clear)
+        self.addCleanup(os.chdir, os.getcwd())
+        config.trust(self.cwd, True)
+        extensions.load()
+
+    def write(self, path: str, text: str = "") -> Path:
+        file = self.home / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text)
+        return file
+
+    def test_closest_skill_wins_and_frontmatter_is_read(self):
+        import extensions.skills as skills
+
+        self.write(".a0lite/config/.a0lite/skills/pdf/SKILL.md", "---\nname: PDF\ndescription: far\n---\nbody")
+        self.write(".a0lite/config/.a0lite/skills/pdf/nested/SKILL.md", "---\nname: Nested\n---")
+        self.write(".a0lite/config/.a0lite/skills/plain/SKILL.md", "no frontmatter")
+        self.write(".a0lite/config/.a0lite/plugins/acme/tools/skills/pdf/SKILL.md", "---\ndescription: plugin\n---")
+        self.write(".a0lite/config/.a0lite/plugins/acme/tools/skills/long/SKILL.md", f"---\ndescription: >\n  two\n  lines {'x' * 600}\n---")
+        near = self.write("work/project/.a0lite/skills/pdf/SKILL.md", '---\nname: PDF\ndescription: "near: yes"\n---')
+        os.chdir(self.cwd)
+        extensions.load()  # the plugins that are on are found at boot
+        found = {name: skill for name, skill in skills.discover().items() if not skill.path.is_relative_to(paths.ROOT)}
+        self.assertEqual(sorted(found), ["long", "pdf", "plain"])
+        self.assertTrue(found["long"].description.startswith("two lines xxx"))
+        self.assertEqual(len(found["long"].description), 500)
+        self.assertEqual((found["pdf"].path, found["pdf"].description), (near, "near: yes"))
+        self.assertEqual((found["plain"].title, found["plain"].description), ("plain", ""))
+        with mock.patch.dict(skills.skills, found, clear=True):
+            self.assertIn(f"{near} | PDF | near: yes", skills.listing().splitlines())
+
+    def test_agents_files_of_cwd_parents_and_config_roots(self):
+        import extensions.context as context
+
+        outside = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        expected = [
+            self.write("work/project/.a0lite/AGENTS.md", "project config"),
+            self.write("work/project/AGENTS.md", "project"),
+            self.write("AGENTS.md", "home"),
+            self.write(".a0lite/config/.a0lite/AGENTS.md", "user config"),
+        ]
+        found = [file for file in context.files(self.cwd) if file.is_relative_to(self.home)]
+        self.assertEqual(found, [expected[0], expected[1], expected[3]])  # the home folder's own is not trusted yet
+        config.trust(self.home, True)
+        mine = self.write(f"{paths.personal(self.cwd).relative_to(self.home)}/AGENTS.md", "mine")  # the user's own for the project
+        found = [file for file in context.files(self.cwd) if file.is_relative_to(self.home)]
+        self.assertEqual(found, [mine, expected[0], expected[1], expected[2], expected[3]])  # the global one is the furthest
+        self.assertEqual([f for f in context.files(outside) if f.is_relative_to(self.home)], [expected[3]])
+        os.chdir(self.cwd)
+        import extensions.agent as agent
+        import extensions.skills as skills
+
+        with mock.patch.dict(skills.skills, {"pdf": skills.Skill(Path("/s/pdf/SKILL.md"), "PDF", "Read PDFs")}, clear=True):
+            prompt = agent.system_prompt()
+        self.assertTrue(prompt.startswith("You are Agent Zero Lite"))
+        self.assertLess(prompt.index("<context>"), prompt.index("\n/s/pdf/SKILL.md | PDF | Read PDFs\n</skills>"))
+        self.assertTrue(context.text().endswith(f'<file path="{mine}">\nmine\n</file>'))
+        self.assertIn(f"\n\n<cwd>\nYour working directory, where your shell starts: {self.cwd}\n</cwd>", prompt)
+        import extensions.chat as chat
+
+        chat.new()  # a chat notes what its system prompt holds, and is told what is no longer so
+        self.addCleanup(chat.meta.clear)
+        self.addCleanup(agent.attachments.clear)
+        agent.opening()
+        agent.renew()
+        self.assertEqual((sorted(chat.meta["sections"]), agent.attachments), (["context", "cwd"], []))
+        expected[1].write_text("project, changed")
+        os.chdir(self.cwd.parent)
+        agent.renew()
+        changed = [part["text"] for part in agent.attachments]
+        self.assertTrue(changed[0].startswith(agent.CHANGED.format(name="cwd") + f"\n\n<cwd>\nYour working directory"))
+        self.assertTrue(changed[1].startswith(agent.CHANGED.format(name="context")) and "project" not in changed[1])
+        agent.renew()
+        self.assertEqual(len(agent.attachments), 2)  # told once
+        with mock.patch.object(context, "text", return_value=""):
+            agent.renew()
+        self.assertEqual(agent.attachments[2]["text"], agent.GONE.format(name="context"))

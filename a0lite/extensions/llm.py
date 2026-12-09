@@ -1,0 +1,201 @@
+"""Language models: providers from the config, reached over chat completions with the standard library.
+
+Messages are chat-completions messages, plain dicts such as `{"role": "user", "content": "hi"}`.
+An extension adds another API by adding a function to `APIS` and turning these messages into its own.
+"""
+
+import asyncio
+import functools
+import http.client
+import json
+import re
+import threading
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from typing import Any
+
+from core import config, ui
+from core.extensions import extensible
+
+from . import tooltext
+
+
+WAITS = ((0, 60), (15 * 60, 5 * 60), (2 * 3600, 15 * 60))  # seconds since the first failure -> seconds between tries from then on
+
+
+class Unavailable(RuntimeError):
+    """The provider did not answer but may later: no connection, a timeout, a rate limit, an error of its server."""
+
+
+LOST = (Unavailable, OSError, http.client.HTTPException)  # also a connection that broke while the reply came
+
+
+def passing(code) -> bool:
+    """Whether an HTTP status is one that another try can get past."""
+    return code in (408, 429) or isinstance(code, int) and code >= 500
+
+
+@dataclass
+class Provider:
+    name: str
+    url: str  # base address, such as https://openrouter.ai/api/v1
+    key: str  # the API key, or `$NAME` for an environment variable; empty when none is needed
+    api: str = "chat"  # entry of APIS that talks to it
+    body: dict[str, Any] = field(default_factory=dict)  # extra fields for every request
+    headers: dict[str, str] = field(default_factory=dict)  # extra headers for every request
+    _extras: dict[str, Any] = field(default_factory=dict)  # free space for extensions
+
+
+@extensible
+def providers() -> dict[str, Provider]:
+    """Providers by name, from `providers` in the config. The key defaults to `$<NAME>_API_KEY`."""
+    found = {}
+    for name, values in config.load().get("providers", {}).items():
+        key = values.get("key", "$" + re.sub(r"\W", "_", name).upper() + "_API_KEY")
+        extra = values.get("body", {}), values.get("headers", {})
+        found[name] = Provider(name, values["url"], key, values.get("api", "chat"), *extra)
+    return found
+
+
+@extensible
+def current() -> tuple[Provider, str]:
+    """The provider and the model id named by `provider` and `model` in the config."""
+    settings, known = config.load(), providers()
+    if settings.get("provider") not in known or not settings.get("model"):
+        raise RuntimeError("No model is set. Run /model to choose one.")
+    return known[settings["provider"]], settings["model"]
+
+
+@extensible
+def fetch(provider: Provider, path: str, body: dict | None = None):
+    """Open a request to the provider, a POST when there is a body; blocks, so call it from a thread."""
+    headers = {"Content-Type": "application/json", "User-Agent": "a0lite"}
+    if key := config.resolve(provider.key):
+        headers["Authorization"] = f"Bearer {key}"
+    headers.update(provider.headers)
+    data = json.dumps(body).encode() if body else None
+    try:
+        return urllib.request.urlopen(urllib.request.Request(provider.url.rstrip("/") + path, data, headers), timeout=600)
+    except urllib.error.HTTPError as e:
+        kind = Unavailable if passing(e.code) else RuntimeError
+        raise kind(f"{provider.name} answered {e.code}: {e.read(500).decode(errors='replace').strip()}") from None
+    except urllib.error.URLError as e:
+        raise Unavailable(f"{provider.name} cannot be reached at {provider.url}: {e.reason}") from None
+
+
+@extensible
+async def models(provider: Provider) -> list[str]:
+    """The model ids a provider offers, from its `GET /models`."""
+    with await asyncio.to_thread(fetch, provider, "/models") as response:
+        return sorted(model["id"] for model in json.load(response)["data"])
+
+
+without_tools: set[tuple[str, str]] = set()  # (provider, model) that turned function calling down
+usage: dict = {}  # token counts the provider reported with the last reply; empty when it reported none
+
+
+@extensible
+def stream(text: str) -> None:
+    """A piece of the reply arrived."""
+    ui.write(text, end="")
+
+
+async def events(provider: Provider, path: str, body: dict):
+    """The events of a streamed `POST` as they come: the request runs in a thread that hands every event to the loop."""
+    loop, queue = asyncio.get_running_loop(), asyncio.Queue()
+
+    def receive() -> None:
+        try:
+            with fetch(provider, path, body) as response:
+                for line in response:
+                    if line.startswith(b"data:") and line[5:].strip() != b"[DONE]":
+                        loop.call_soon_threadsafe(queue.put_nowait, json.loads(line[5:]))
+            last = None
+        except Exception as e:
+            last = e
+        loop.call_soon_threadsafe(queue.put_nowait, last)
+
+    threading.Thread(target=receive, daemon=True).start()
+    while (event := await queue.get()) is not None:
+        if isinstance(event, Exception):
+            raise event
+        yield event
+
+
+async def chat_completions(provider: Provider, model: str, messages: list[dict], on_text, tools) -> dict:
+    """`POST /chat/completions`, streamed."""
+    usage.clear()
+    counted = {"stream": True, "stream_options": {"include_usage": True}}
+    body = {"model": model, "messages": messages, **counted, **({"tools": tools} if tools else {}), **provider.body}
+    reply = {"role": "assistant", "content": ""}
+    async for event in events(provider, "/chat/completions", body):
+        if error := event.get("error"):
+            kind = Unavailable if isinstance(error, dict) and passing(error.get("code")) else RuntimeError
+            raise kind(f"{provider.name}: {error}")
+        usage.update(event.get("usage") or {})
+        for choice in event.get("choices", []):
+            delta = choice.get("delta") or {}
+            text = delta.get("content") or ""
+            if text := text if reply["content"] else text.lstrip():  # a reply does not start with white space
+                reply["content"] += text
+                on_text(text)
+            calls = reply.setdefault("tool_calls", []) if delta.get("tool_calls") else []
+            for piece in delta.get("tool_calls") or []:  # a call arrives whole or in pieces that name its index
+                index = piece["index"] if isinstance(piece.get("index"), int) else len(calls)
+                if index >= len(calls):
+                    calls.append({"id": "", "type": "function", "function": {"name": "", "arguments": ""}})
+                call, function = calls[min(index, len(calls) - 1)], piece.get("function") or {}
+                call["id"] = piece.get("id") or call["id"] or f"call_{len(calls)}"
+                call["function"]["name"] += function.get("name") or ""
+                call["function"]["arguments"] += function.get("arguments") or ""
+    return reply
+
+
+@extensible
+def waiting(error: Exception) -> None:
+    """The provider is unavailable and is tried again until it answers: say so, once."""
+    ui.write(ui.paint(f"{error}. Trying again until it answers; Esc stops.", "muted"))
+
+
+async def patient(send, provider: Provider, model: str, messages: list[dict], on_text, tools) -> dict:
+    """`send`, tried again while the provider is unavailable: at once, then at the pace of WAITS, without an end.
+
+    Once a piece of the reply has arrived the failure is raised: what to do with a reply that is half shown is the caller's.
+    """
+    began, tries, arrived = time.monotonic(), 0, []
+    while True:
+        try:
+            return await send(provider, model, messages, lambda text: arrived.append(text) or on_text(text), tools)
+        except LOST as e:
+            if arrived:
+                raise
+            tries += 1
+            if tries == 2:
+                waiting(e)
+            if tries > 1:
+                since = time.monotonic() - began
+                await asyncio.sleep(next(wait for after, wait in reversed(WAITS) if since >= after))
+
+
+APIS = {"chat": chat_completions}  # Provider.api -> async (provider, model, messages, on_text, tools) -> the assistant's message
+
+
+@extensible
+async def complete(messages: list[dict], on_text=stream, tools: list[dict] | None = None) -> dict:
+    """Send a conversation to the current model; the assistant's message. Its text goes to `on_text` as it arrives.
+
+    With `tools` the message may hold `tool_calls`. A model that turns function calling down gets the
+    tools described in text from then on; `"tools": "text"` in the config asks for that from the start.
+    """
+    provider, model = current()
+    send = functools.partial(patient, APIS[provider.api])
+    if config.load().get("tools") != "text" and (provider.name, model) not in without_tools:
+        try:
+            return await send(provider, model, messages, on_text, tools)
+        except RuntimeError as e:
+            if not tools or "tool" not in str(e).lower():
+                raise
+            without_tools.add((provider.name, model))
+    return tooltext.read(await send(provider, model, tooltext.write(messages, tools), tooltext.visible(on_text), None))

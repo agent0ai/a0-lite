@@ -1,0 +1,339 @@
+"""Config files, and a conversation with a model served from this process."""
+
+import asyncio
+import base64
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from unittest import mock
+from urllib.parse import parse_qsl
+
+from core import config, extensions, paths
+
+
+class Model(BaseHTTPRequestHandler):
+    """A chat-completions endpoint that streams the last message back in two pieces."""
+
+    down = 0  # requests it still answers with 503
+
+    def do_GET(self):
+        self.answer(json.dumps({"data": [{"id": "b"}, {"id": "a"}]}))
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.headers["Authorization"] != "Bearer secret":
+            return self.answer("wrong key", 401)
+        if Model.down:
+            Model.down -= 1
+            return self.answer("overloaded", 503)
+        text = body["messages"][-1]["content"]
+        pieces = [{"choices": [{"delta": {"content": part}}]} for part in (text[:2], text[2:])]
+        self.answer("".join(f"data: {json.dumps(piece)}\n\n" for piece in pieces) + "data: [DONE]\n\n")
+
+    def answer(self, text: str, status: int = 200):
+        self.send_response(status)
+        self.end_headers()
+        self.wfile.write(text.encode())
+
+    def log_message(self, *args):
+        pass
+
+
+
+def token(expires: float) -> str:
+    """An access token of the account `acct` the way ChatGPT signs them, without the signature."""
+    said = {"exp": expires, "https://api.openai.com/auth": {"chatgpt_account_id": "acct"}}
+    return "h." + base64.urlsafe_b64encode(json.dumps(said).encode()).decode().rstrip("=") + ".s"
+
+
+class Codex(BaseHTTPRequestHandler):
+    """The Codex backend and its sign-in: a reasoning item and a tool call first, then text once the result is there."""
+
+    fresh = token(time.time() + 3600)
+    asked: list[dict] = []
+
+    def do_GET(self):
+        self.answer({"models": [{"slug": "b"}, {"slug": "a"}]})
+
+    def do_POST(self):
+        text = self.rfile.read(int(self.headers["Content-Length"])).decode()
+        if self.path == "/oauth/token":
+            return self.answer({"access_token": Codex.fresh, "refresh_token": dict(parse_qsl(text))["refresh_token"] + "+"})
+        if (self.headers["Authorization"], self.headers["chatgpt-account-id"]) != (f"Bearer {Codex.fresh}", "acct"):
+            return self.answer({}, 401)
+        Codex.asked.append(json.loads(text))
+        call = {"type": "function_call", "call_id": "c1", "name": "terminal", "arguments": "{}"}
+        events = [{"item": {"type": "reasoning", "id": "r1", "encrypted_content": "x"}}, {"item": call}]
+        if len(Codex.asked) > 1:
+            events = [{"type": "response.output_text.delta", "delta": part} for part in ("\nhe", "llo")]
+        usage = {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}
+        events.append({"type": "response.completed", "response": {"error": None, "usage": usage}})
+        lines = (json.dumps({"type": "response.output_item.done", **event}) for event in events)
+        self.answer("".join(f"data: {line}\n\n" for line in lines))
+
+    def answer(self, body, status: int = 200):
+        self.send_response(status)
+        self.end_headers()
+        self.wfile.write((body if isinstance(body, str) else json.dumps(body)).encode())
+
+    def log_message(self, *args):
+        pass
+
+
+class LlmTest(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(mock.patch.object(paths, "HOME", self.home / ".a0lite"))
+        self.enterContext(mock.patch.object(config, "layers", None))  # a process that has read no config yet
+        self.enterContext(mock.patch.dict(sys.modules))
+        self.enterContext(mock.patch.dict(os.environ))
+        self.addCleanup(extensions._before.clear)
+        self.addCleanup(extensions._after.clear)
+        self.addCleanup(os.chdir, os.getcwd())
+        self.project = self.home / "work" / ".a0lite"
+        self.project.mkdir(parents=True)
+        self.saved = paths.personal(self.project.parent)  # where settings of the project go
+        paths.personal().mkdir(parents=True)
+        config.trust(self.project.parent, True)
+        os.chdir(self.project.parent)
+        extensions.load()
+        import extensions.llm as llm
+
+        self.config, self.llm = config, llm
+
+    def test_closest_config_wins_key_by_key_and_is_the_one_saved_to(self):
+        (paths.personal() / "config.json").write_text('{"model": "far/x", "providers": {"far": {"url": "u"}}}')
+        (self.project / "config.json").write_text('{"model": "near/y"}')
+        config.layers = None  # as a restart: the files are read
+        self.assertEqual(self.config.load()["model"], "near/y")
+        self.assertEqual(self.config.load()["providers"]["far"], {"url": "u"})
+        self.config.save({"providers": {"far": {"key": "$K"}}})
+        self.assertEqual(json.loads((self.saved / "config.json").read_text())["providers"], {"far": {"key": "$K"}})
+        self.assertEqual((self.project / "config.json").read_text(), '{"model": "near/y"}')  # the project is not written
+        self.config.save({"plugins": {"a/b": False}})
+        self.config.forget("plugins", "a/b")  # the further roots decide it again
+        self.assertEqual(json.loads((self.saved / "config.json").read_text())["plugins"], {})
+        self.assertEqual(self.llm.providers()["far"].key, "$K")
+        self.assertEqual(self.llm.providers()["openrouter"].key, "$OPENROUTER_API_KEY")  # a bundled preset
+
+    def test_settings_are_the_process_own_until_it_starts_again(self):
+        mine = self.saved / "config.json"
+        self.config.save({"model": "mine", "status": {"order": ["a"]}})
+        mine.write_text(json.dumps(json.loads(mine.read_text()) | {"model": "theirs", "update": "off"}))  # another process saves
+        self.assertEqual((self.config.load()["model"], self.config.load().get("update")), ("mine", None))
+        self.config.load()["status"]["order"].append("b")  # a dict of the caller's own
+        self.config.save({"status": {"order": ["a", "c"]}})  # saved beside what the other one saved, not over it
+        self.assertEqual(json.loads(mine.read_text()), {"model": "theirs", "status": {"order": ["a", "c"]}, "update": "off"})
+        self.assertEqual((self.config.load()["model"], self.config.load()["status"]), ("mine", {"order": ["a", "c"]}))
+        self.config.forget("model")
+        self.assertNotIn("model", self.config.load() | json.loads(mine.read_text()))
+        config.layers = None  # as a restart
+        self.assertEqual(self.config.load()["update"], "off")
+
+    def test_env_files_merge_and_stand_behind_config_values(self):
+        (paths.personal() / ".env").write_text("# keys\nFAR=1\nBOTH=far\n")
+        (self.project / ".env").write_text("export BOTH='near'")
+        found = self.config.env()
+        self.assertEqual((found["FAR"], found["BOTH"]), ("1", "near"))
+        self.config.set_env("BOTH", "new")
+        self.config.set_env("MORE", "2")
+        self.assertEqual((paths.personal() / ".env").read_text(), "# keys\nFAR=1\nBOTH=new\nMORE=2\n")  # secrets stay at home
+        self.assertEqual((paths.personal() / ".env").stat().st_mode & 0o777, 0o600)
+        self.assertEqual((self.config.resolve("$MORE"), self.config.resolve("plain")), ("2", "plain"))
+
+    def test_conversation_with_a_model(self):
+        server = HTTPServer(("127.0.0.1", 0), Model)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = f"http://127.0.0.1:{server.server_port}"
+        self.config.save({"provider": "test", "model": "a", "providers": {"test": {"url": url}}})
+        provider, model = self.llm.current()
+        self.assertEqual((provider.key, model), ("$TEST_API_KEY", "a"))
+        self.assertEqual(asyncio.run(self.llm.models(provider)), ["a", "b"])
+        with self.assertRaisesRegex(RuntimeError, "test answered 401: wrong key"):
+            asyncio.run(self.llm.complete([{"role": "user", "content": "hello"}]))
+        os.environ["TEST_API_KEY"] = "secret"
+        pieces = []
+        extensions.before("extensions.llm.stream")(lambda call: setattr(call, "result", pieces.append(call.args[0])))
+        reply = asyncio.run(self.llm.complete([{"role": "user", "content": "hello"}]))
+        self.assertEqual((reply, pieces), ({"role": "assistant", "content": "hello"}, ["he", "llo"]))
+        Model.down, said = 3, []  # unavailable: tried again at once, then at the pace of WAITS, and said once
+        extensions.before("extensions.llm.waiting")(lambda call: setattr(call, "result", said.append(str(call.args[0]))))
+        with mock.patch.object(self.llm, "WAITS", ((0, 0.01),)):
+            reply = asyncio.run(self.llm.complete([{"role": "user", "content": "hello"}]))
+        self.assertEqual((reply["content"], Model.down, said), ("hello", 0, ["test answered 503: overloaded"]))
+
+    def test_chatgpt_subscription_signs_requests_renews_its_token_and_sends_reasoning_back(self):
+        import plugins.a0lite.codex.extensions.codex as codex
+
+        server = HTTPServer(("127.0.0.1", 0), Codex)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = f"http://127.0.0.1:{server.server_port}"
+        self.enterContext(mock.patch.object(codex, "AUTH", url))
+        self.config.save({"provider": "sub", "model": "a", "providers": {"sub": {"url": url, "api": "codex", "key": ""}}})
+        provider, tools = self.llm.current()[0], [{"type": "function", "function": {"name": "terminal", "parameters": {}}}]
+        with self.assertRaisesRegex(RuntimeError, "Not signed in"):
+            asyncio.run(self.llm.models(provider))
+        self.config.set_env(codex.ACCESS, token(time.time() - 1))  # ran out: renewed with the refresh token, both kept
+        self.config.set_env(codex.REFRESH, "old")
+        self.assertEqual(asyncio.run(self.llm.models(provider)), ["a", "b"])
+        self.assertEqual((self.config.env()[codex.ACCESS], self.config.env()[codex.REFRESH]), (Codex.fresh, "old+"))
+        messages = [{"role": "system", "content": "be brief"}, {"role": "user", "content": "hi"}]
+        messages.append(asyncio.run(self.llm.complete(messages, tools=tools)))
+        call = {"id": "c1", "type": "function", "function": {"name": "terminal", "arguments": "{}"}}
+        self.assertEqual(messages[-1], {"role": "assistant", "content": "", "tool_calls": [call]})
+        messages.append({"role": "tool", "tool_call_id": "c1", "content": "done"})
+        reply = asyncio.run(self.llm.complete(messages, lambda text: None, tools))
+        self.assertEqual((reply, self.llm.usage["total_tokens"]), ({"role": "assistant", "content": "hello"}, 7))
+        first, second = Codex.asked
+        self.assertEqual((first["instructions"], first["store"], first["tools"][0]["name"]), ("be brief", False, "terminal"))
+        self.assertEqual(first["input"], [{"role": "user", "content": [{"type": "input_text", "text": "hi"}]}])
+        self.assertEqual(second["input"][1:], [
+            {"type": "reasoning", "id": "r1", "encrypted_content": "x"},
+            {"type": "function_call", "call_id": "c1", "name": "terminal", "arguments": "{}"},
+            {"type": "function_call_output", "call_id": "c1", "output": "done"},
+        ])
+
+    def test_params_of_provider_and_model_merge_across_roots_and_are_set_by_path(self):
+        import extensions.params as params
+
+        far = {"url": "u", "body": {"keep": 1, "drop": 2, "deep": {"a": 1}}, "models": {"org/m.1": {"body": {"deep": {"b": 2}}}}}
+        (paths.personal() / "config.json").write_text(json.dumps({"providers": {"far": far}}))
+        config.layers = None  # as a restart: the file is read
+        self.config.save({"provider": "far", "model": "org/m.1"})
+        with contextlib.redirect_stdout(io.StringIO()):
+            params.params("temperature=0.7 deep/c=high drop= providers/far/body/top=true providers/far/models/other/body/x=1")
+        self.assertEqual(self.llm.current()[0].body, {"keep": 1, "deep": {"a": 1, "b": 2, "c": "high"}, "top": True, "temperature": 0.7})
+        saved = json.loads((self.saved / "config.json").read_text())["providers"]["far"]
+        own = {"body": {"temperature": 0.7, "deep": {"c": "high"}, "drop": None}}
+        self.assertEqual(saved, {"body": {"top": True}, "models": {"org/m.1": own, "other": {"body": {"x": 1}}}})
+        self.config.save({"model": "other"})
+        self.assertEqual(self.llm.current()[0].body, {"keep": 1, "drop": 2, "deep": {"a": 1}, "top": True, "x": 1})
+        with self.assertRaisesRegex(ValueError, "full path"):
+            params.params("providers/far/top=1")
+
+    def test_conversation_is_kept_with_the_chat_and_comes_back_with_it(self):
+        import extensions.agent as agent
+        import extensions.chat as chat
+
+        chat.new()
+        chat.save()
+        said = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hello"}]
+        for message in said:
+            agent.keep(message)
+        id = chat.meta["id"]
+        chat.new()
+        self.assertEqual(agent.messages, [])
+        chat.load(id)
+        self.assertEqual(agent.messages, said)
+
+    def test_pastes_are_markers_that_go_as_one_and_reach_the_model_in_full(self):
+        import extensions.agent as agent
+        import extensions.input as box
+        import extensions.paste as paste
+
+        image = self.home / "shot one.png"
+        image.write_bytes(b"\x89PNG")
+        other = self.home / "two.png"
+        other.write_bytes(b"\x89PNG2")
+        field = box.Box()
+        for text in ("see ", "x" * 3000, " and ", str(image).replace(" ", "\\ "), " now"):
+            box.insert(field, text)
+        self.assertEqual(field.text, "see [Pasted 2kb] and [Image] now")
+        self.assertEqual(len(agent.content("[Image] and again [Image]")), 2)  # the text and the image, once
+        text, picture = agent.content(field.text)
+        self.assertEqual(text, {"type": "text", "text": f"see {'x' * 3000} and [Image] now"})
+        self.assertEqual(picture["image_url"]["url"], "data:image/png;base64,iVBORw==")
+        field.cursor = field.text.index(" and")
+        box.press(field, "backspace")
+        self.assertEqual(field.text, "see  and [Image] now")
+        field.cursor = field.text.index("[Image")
+        box.press(field, "delete")
+        self.assertEqual(field.text, "see  and  now")
+        paste.CLIPBOARD[:] = [["cat", str(other)]]
+        box.press(field, "paste")
+        self.assertEqual(field.text, "see  and [Image #2] now")
+        self.assertEqual([paste.mark("x" * 3000), paste.mark("y" * 3000)], ["[Pasted 2kb]", "[Pasted 2kb #2]"])
+
+    def test_command_sent_to_a_session_runs_there_and_its_output_comes_back(self):
+        import extensions.chat as chat
+        import extensions.input as box
+        import extensions.session as session
+        from core import commands, kernel, ui
+
+        commands.command("ping", "Ping")(lambda args: ui.write(f"pong {args} {box.asking()}") or 3)
+        self.enterContext(mock.patch.object(box, "on_terminal", lambda: True))
+        self.assertTrue(box.asking())  # the user is at the keyboard, whoever sends a command is not
+        chat.new()
+
+        async def both() -> tuple:
+            await session.serve(None)
+            with contextlib.redirect_stdout(io.StringIO()) as printed, contextlib.redirect_stderr(io.StringIO()):
+                code = await kernel.run(["--session=" + chat.meta["id"], "ping", "x"])
+                missing = await kernel.run(["--session=nobody", "ping"])
+            return code, missing, printed.getvalue(), session.running(chat.meta["id"])
+
+        self.addCleanup(session.leave)
+        self.assertEqual(asyncio.run(both()), (3, 1, "pong x False\n", True))
+        self.assertFalse(session.running("nobody"))
+
+    def test_cache_hits_are_counted_of_what_the_provider_had_seen_before(self):
+        import plugins.a0lite.status.extensions.cache as cache
+        import plugins.a0lite.status.extensions.statusline as statusline
+        import extensions.compact as compact
+        import extensions.input as box
+
+        def request(prompt: int, hit: int | None) -> str:
+            self.llm.usage.clear()
+            self.llm.usage.update(prompt_tokens=prompt, total_tokens=prompt + 10)
+            if hit is not None:
+                self.llm.usage["prompt_tokens_details"] = {"cached_tokens": hit}
+            cache.count(None)
+            return box.status()["cache"].text
+
+        self.assertEqual(request(1000, 0), "")  # the first request: nothing was there to be cached
+        self.assertEqual(request(1500, 1000), "↺ 100%")  # all 1000 sent before; the reply and what is new are no miss
+        self.assertEqual(request(2000, 0), "↺ 40%")  # a miss: 1000 of 1000 + 1500
+        self.assertEqual(request(2100, None), "↺ 40%")  # a provider that does not say
+        self.assertEqual(compact.report()[-2:], ["Last request    0% 0k of 1k", "Conversation   40% 1k of 2k"])
+        self.assertIn("cache", statusline.arranged()[1])  # counted, and shown only once the user turns it on
+        self.assertNotIn("↺ 40%", box.visible())
+        cache.reset(None)
+        self.assertEqual(box.status()["cache"].text, "")
+        self.assertNotIn("Prompt cache", "\n".join(compact.report()))
+
+    def test_compaction_counts_tokens_and_starts_the_conversation_over(self):
+        import extensions.agent as agent
+        import extensions.chat as chat
+        import extensions.compact as compact
+
+        self.config.save({"context": {"compact": 10}})
+        self.assertEqual(compact.limits(), {"compact": 10, "limit": 200_000})
+        self.assertEqual((compact.tokens("150k"), compact.tokens("1.5K"), compact.tokens("900")), (150_000, 1500, 900))
+        compact.show_context("10 200k")
+        self.assertRaisesRegex(ValueError, "the smaller first", compact.show_context, "200k 10")
+        chat.new()
+        chat.save()
+        agent.keep({"role": "system", "content": "s" * 400})
+        agent.keep({"role": "user", "content": "u" * 400})
+        self.assertEqual(compact.size(), compact.estimate(agent.messages))
+        compact.counted = (1, 5000)  # the provider counted the first message; the second is estimated on top
+        self.assertEqual(compact.size(), 5000 + compact.estimate(agent.messages[1:]))
+        agent.restart(agent.messages[:1])
+        self.assertEqual(sorted(file.name for file in chat.folder().glob("messages*")), ["messages.1.jsonl", "messages.jsonl"])
+        self.assertEqual(len((chat.folder() / "messages.jsonl").read_text().splitlines()), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

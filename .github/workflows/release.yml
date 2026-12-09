@@ -1,0 +1,47 @@
+name: Release
+
+# A push to main whose version has no tag yet becomes the release v<version>.
+# The version is written in a0lite/core/__init__.py only; release.json of the repository goes out with it, the version added.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Read the version
+        id: version
+        run: |
+          version="$(sed -n 's/^VERSION = "\(.*\)".*/\1/p' a0lite/core/__init__.py)"
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          git rev-parse -q --verify "refs/tags/v$version" >/dev/null || echo "new=true" >> "$GITHUB_OUTPUT"
+      - uses: astral-sh/setup-uv@v6
+        if: steps.version.outputs.new
+      - name: Test
+        if: steps.version.outputs.new
+        run: |
+          for python in 3.11 3.12 3.13; do
+            uv run --no-project --python "$python" python -m unittest discover -t . tests
+          done
+      - name: Release
+        if: steps.version.outputs.new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir out
+          jq --arg version "$VERSION" '. + {version: $version}' release.json > out/release.json
+          gh release create "v$VERSION" out/release.json --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes

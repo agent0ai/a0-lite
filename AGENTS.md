@@ -1,0 +1,187 @@
+# DOX framework
+ 
+- DOX is highly performant AGENTS.md hierarchy installed here
+- Agent must follow DOX instructions across any edits
+
+## Core Contract
+
+- AGENTS.md files are binding work contracts for their subtrees
+- Work products, source materials, instructions, records, assets, and durable docs must stay understandable from the nearest applicable AGENTS.md plus every parent AGENTS.md above it
+
+## Read Before Editing
+
+1. Read the root AGENTS.md
+2. Identify every file or folder you expect to touch
+3. Walk from the repository root to each target path
+4. Read every AGENTS.md found along each route
+5. If a parent AGENTS.md lists a child AGENTS.md whose scope contains the path, read that child and continue from there
+6. Use the nearest AGENTS.md as the local contract and parent docs for repo-wide rules
+7. If docs conflict, the closer doc controls local work details, but no child doc may weaken DOX
+
+Do not rely on memory. Re-read the applicable DOX chain in the current session before editing.
+
+## Update After Editing
+
+Every meaningful change requires a DOX pass before the task is done.
+
+Update the closest owning AGENTS.md when a change affects:
+
+- purpose, scope, ownership, or responsibilities
+- durable structure, contracts, workflows, or operating rules
+- required inputs, outputs, permissions, constraints, side effects, or artifacts
+- user preferences about behavior, communication, process, organization, or quality
+- AGENTS.md creation, deletion, move, rename, or index contents
+
+Update parent docs when parent-level structure, ownership, workflow, or child index changes. Update child docs when parent changes alter local rules. Remove stale or contradictory text immediately. Small edits that do not change behavior or contracts may leave docs unchanged, but the DOX pass still must happen.
+
+## Hierarchy
+
+- Root AGENTS.md is the DOX rail: project-wide instructions, global preferences, durable workflow rules, and the top-level Child DOX Index
+- Child AGENTS.md files own domain-specific instructions and their own Child DOX Index
+- Each parent explains what its direct children cover and what stays owned by the parent
+- The closer a doc is to the work, the more specific and practical it must be
+
+## Child Doc Shape
+
+- Create a child AGENTS.md when a folder becomes a durable boundary with its own purpose, rules, responsibilities, workflow, materials, or quality standards
+- Work Guidance must reflect the current standards of the project or user instructions; if there are no specific standards or instructions yet, leave it empty
+- Verification must reflect an existing check; if no verification framework exists yet, leave it empty and update it when one exists
+
+Default section order:
+- Purpose
+- Ownership
+- Local Contracts
+- Work Guidance
+- Verification
+- Child DOX Index
+
+## Style
+
+- Keep docs concise, current, and operational
+- Document stable contracts, not diary entries
+- Put broad rules in parent docs and concrete details in child docs
+- Prefer direct bullets with explicit names
+- Do not duplicate rules across many files unless each scope needs a local version
+- Delete stale notes instead of explaining history
+- Trim obvious statements, repeated rules, misplaced detail, and warnings for risks that no longer exist
+
+## Closeout
+
+1. Re-check changed paths against the DOX chain
+2. Update nearest owning docs and any affected parents or children
+3. Refresh every affected Child DOX Index
+4. Remove stale or contradictory text
+5. Run existing verification when relevant
+6. Report any docs intentionally left unchanged and why
+
+## User Preferences
+
+When the user requests a durable behavior change, record it here or in the relevant child AGENTS.md
+
+- The user reviews all code personally: no ballast, nothing speculative, short readable code over clever code
+- Commit only when the user asks
+
+## Project
+
+Agent Zero Lite (A0 Lite) is the ideas of Agent Zero rebuilt on minimalism: a simple, extensible, reliable agent. A tiny Python kernel dispatches; everything else is an extension that is itself extensible. Python runs on uv. The interface is a scrollback command line for people (`a0lite`) and one-shot commands for computers (`a0lite <command> [args]`).
+
+It talks to language models over chat completions and works through one tool, a terminal. Features arrive as extensions, one at a time; those that can be turned off are plugins, installed from GitHub.
+
+## Zen
+
+Binding for every change. Update this list as the project learns; never weaken it silently.
+
+1. Minimal first. Every line, file and concept must earn its place. When in doubt, leave it out.
+2. Zero bloat. A0 Lite has no dependencies: the standard library only. A dependency in this repository needs the user's explicit approval; anything heavy or optional is a plugin.
+3. The kernel only dispatches. `core/` holds small extensible functions, mostly empty, and knows the config hierarchy: which roots, settings and plugins apply. Behaviour lives in `extensions/` and `plugins/`.
+4. Everything is extensible. Every function that is a crossroad is `@extensible`, in `core/`, `extensions/` and plugins: one that decides, lists, reads, saves, sends or shows something others may want different, so a plugin can change it without touching it. A small helper of one such function need not be.
+5. Features arrive as extensions. Adding a feature must not require editing the kernel; if it does, add the smallest extensible function to the kernel and build the feature on it.
+6. Load once. All extensions are imported at boot and register themselves. No watchers, no runtime scanning, no lazy discovery; `/reload` restarts the process.
+7. Closest wins. Config closer to the working directory overrides config further away.
+8. Scrollback only. No full-screen interface, no mouse handling.
+9. One command set for people and computers. Every command works as `/name` in the session and as `a0lite name` in a shell. The shell also takes it the way the session shows it, `a0lite /name`, and as `a0lite --name`. Sent to a running session (`a0lite --session=<id> name`), it runs inside that session, which is how the agent calls back from its own shell.
+10. Use what exists. Prefer what the standard library already does before writing code.
+11. Docs are the contract. A change is not done until the owning AGENTS.md says what is now true.
+12. Structures leave room. Every data structure that is handed to extensions has a free `_extras: dict` field. Extensions keep their own data there, if needed. 
+13. One way to ask. An extension that needs something from the user (a choice from a list, a secret, a line of text) opens a dialog of `extensions/input.py`. It does not read the terminal itself or draw its own lists, so every question looks and behaves the same and a plugin can restyle them all at once.
+14. A process keeps its own settings. It reads the settings once, when it starts, and holds them in memory. A change applies to the process that made it and is saved to disk; every other running process keeps what it has until it starts again. Nothing reaches into the settings of another instance.
+
+## Architecture
+
+### Layout
+
+| Path | What it is |
+| --- | --- |
+| `a0lite/` | A0 Lite itself, and the installation's config root: all that follows up to `config.json`. It is the one folder a Python package of A0 Lite holds |
+| `a0lite/__main__.py` | Entry point, runs `core.kernel.main()`. It puts its folder on the import path, so `core`, `extensions` and `plugins` are imported from there however A0 Lite was started |
+| `a0lite/core/` | The kernel: extension system, config hierarchy, plugins that are on, dispatcher, commands, text in and out. `core/__init__.py` holds `VERSION`, the only place the version is written |
+| `a0lite/extensions/` | Bundled extensions, what A0 Lite always does: input box, chats, models, the agent, its tools, sessions, trust, plugin management, commands |
+| `a0lite/skills/` | Built-in skills: `a0lite_docs`, what the agent reads to control and extend A0 Lite |
+| `a0lite/prompts/` | `system.md`, the base of the system prompt, `compaction.md`, the request for a summary, `steer.md`, what goes around a message that joins a running turn, and `tools.md`, how a model without function calling is told to call tools |
+| `a0lite/plugins/` | The plugin contract and the bundled plugins in `plugins/a0lite/`: `acp`, `codex`, `goal`, `transcript`, `image`, `status`, `update` |
+| `a0lite/config.json` | The bundled config, the furthest level of the hierarchy: provider presets |
+| `tests/` | Kernel contract tests, standard library only |
+| `install.sh` | Installer, also what an update runs |
+| `release.json` | What a release tells installations that look for updates, beside its version: `notice`, a text shown before updating to it |
+| `.github/workflows/release.yml` | Makes the release `v<version>` from a push to `main` whose version has no tag yet |
+| `pyproject.toml`, `uv.lock` | The uv project and the package `a0lite` for PyPI, built with hatchling, which reads the version from `core/__init__.py`. Installed from there it brings the commands `a0lite` and `a0`; unlike the installer, pip gives it `a0` also where another tool had the name. Python 3.11 or newer |
+
+### Config hierarchy
+
+A config root is a folder that may contain `extensions/`, `plugins/`, `skills/`, `prompts/`, `config.json`, `.env` and `AGENTS.md`. `core.paths.roots()` lists the roots that apply, closest first:
+
+1. for the working directory and then every parent directory up to `/`: the user's own root for that folder, `~/.a0lite/config/<the folder's path>/.a0lite`, and then the folder's own `.a0lite`, where the user trusts the folder
+2. the installation: the folder `a0lite/` of `~/.a0lite/app`, of the checkout when run from one, or of the Python environment A0 Lite was installed into
+
+`~/.a0lite/config` mirrors the file system: the `.a0lite` in it at a folder's path is the user's own config root for that folder, and the one at its top, `~/.a0lite/config/.a0lite`, is for `/` and so for every folder: the global root. All config that is the user's own lives in this one tree; a folder's `.a0lite` is what a project shares, written by hand or by the agent and committed with it, and A0 Lite does not write there. The user's own root for a folder is closer than the folder's `.a0lite`, so a personal setting wins over a shared one and nothing needs to be ignored by git.
+
+A folder that brings a `.a0lite` or an `AGENTS.md` instructs the agent and can run code. Nothing of it is read until the user has answered the question whether to trust the folder; the answers are kept in `~/.a0lite/trust.json`, by path.
+
+`a0lite init` gives the working directory a config of its own: the user's own root for it, with `extensions/` and `skills/`. `a0lite init shared` creates `.a0lite` in the directory itself, to share, and trusts it.
+
+Settings are JSON, because the standard library reads and writes it. The `config.json` files of all roots are merged key by key, and so are their `.env` files; the closest root wins. A process reads them when it starts and keeps the result: a setting changed by another process, or by hand, applies from the next start or `/reload` (Zen 14). A process whose `core.config.readonly` is set saves nothing: what it changes is its own. Secrets live in `.env` and `config.json` refers to them as `$NAME`. Settings that A0 Lite saves go to the user's own root for the closest folder that has any root, and to the global root when there is none; secrets always go to the `.env` of the global root. `core/config.py` owns all of this.
+
+### Imports
+
+`core.extensions.load()` builds two namespaces that span all roots, closest first, so code imports the same way at any level:
+
+- `import core.<module>` is the kernel
+- `import extensions.<name>` is the file `extensions/<name>.py` of the closest root that has it
+- `import plugins.<author>.<repo>.<anything>` is the plugin in `plugins/<author>/<repo>/` of the closest root that holds it, when the plugin is on
+- relative imports work inside both (`from . import sibling`, `from ..helpers import crypto` in a plugin)
+
+When the same extension file exists at several levels, the closest file is the one that exists; the others are never imported. Overriding a bundled extension means placing a file with the same name in a closer `extensions/` folder, and it replaces the whole file. A plugin is replaced whole: the closest root's folder of it is the plugin.
+
+### Plugins
+
+A plugin is a folder `plugins/<author>/<repo>/` with a `plugin.json`, `extensions/`, `skills/` and `prompts/`. It is on unless its `plugin.json` says `disabled`, and `plugins` in `config.json` turns it on or off by name, merged like every setting; one that is off is not imported and brings nothing. Which plugins are on is found once at boot. `/plugins` lists and toggles them; `a0lite plugins install author/repo` fetches one and its dependencies from GitHub into `plugins/` of the global root. [a0lite/plugins/AGENTS.md](a0lite/plugins/AGENTS.md) is the contract.
+
+### Boot
+
+`a0lite` → `core.kernel.main()` → `extensions.load()` imports every `extensions/*.py`, then the `extensions/*.py` of every plugin that is on, each once → `core.kernel.run(argv)`. Files starting with `_` are not loaded on their own; they are helpers for their siblings. An extension that fails to import is reported on stderr and boot continues; whatever the file registered before the failing line stays registered.
+
+### Installation
+
+`install.sh` puts a copy of A0 Lite into `~/.a0lite/app`, gets uv if it is missing (into `~/.a0lite/bin`), lets uv install a portable Python into `~/.a0lite/python` and the virtual environment into `~/.a0lite/app/.venv`, and writes the launcher `~/.local/bin/a0lite`. It also links `~/.local/bin/a0` to that launcher, unless an `a0` already exists there or anywhere on `PATH`: the short name is shared with other Agent Zero tools (`a0cli`), and whichever is installed first keeps it, so docs and messages always name the command `a0lite`. The copy comes from the folder the script sits in when it is run as a file inside an A0 Lite checkout (without `.git`, `.venv`, `.env`, `tmp` and caches); otherwise, as when piped from `https://a0lite.agent-zero.ai/install.sh`, it is the latest release on GitHub (`agent0ai/a0-lite`), or the one `A0LITE_VERSION` names. The copy is made beside the installation and takes its place once it is whole; the virtual environment of an installation that was there stays and uv brings it up to date. The installed copy is independent of the checkout, which runs directly with `uv run python -m a0lite`. `A0LITE_HOME`, `A0LITE_BIN` and `A0LITE_REPO` override the defaults. Config that lies in `~/.a0lite` itself, where it was before there was `~/.a0lite/config`, is moved into the global root. It targets POSIX shells; Windows is not covered.
+
+### Releases and updates
+
+The version is `VERSION` in `a0lite/core/__init__.py`. Pushing a commit to `main` that changes it is the release: `.github/workflows/release.yml` runs the tests, tags the commit `v<version>` and publishes the release with `release.json`, the repository's file with the version added. An installation asks for `releases/latest/download/release.json`, one request, and updates by running the `install.sh` of that tag, so every release installs itself and an old version never needs to know how. The plugin `a0lite/update` does the asking and offering, see [a0lite/plugins/a0lite/AGENTS.md](a0lite/plugins/a0lite/AGENTS.md). The package for PyPI is built with `uv build`; A0 Lite installed that way is updated by whatever installed it.
+
+`~/.a0lite` holds the installation (`app`, `python`, `bin`), what A0 Lite keeps (`chats`, the sockets of running sessions in `sessions`, `trust.json`, `update.json`) and, in `config`, all config that is the user's own.
+
+## Verification
+
+- `uv run python -m unittest discover -t . tests` must pass
+- After changing the input box, the header or a command, run `uv run python -m a0lite` in a terminal and exercise the change, including resizing the window; the tests cover the input logic but not the terminal
+
+## Child DOX Index
+
+| Child | Scope |
+| --- | --- |
+| [a0lite/core/AGENTS.md](a0lite/core/AGENTS.md) | The kernel: the extension system contract, config roots and trust, config, plugins that are on |
+| [a0lite/extensions/AGENTS.md](a0lite/extensions/AGENTS.md) | Bundled extensions and the rules for writing any extension |
+| [a0lite/plugins/AGENTS.md](a0lite/plugins/AGENTS.md) | Plugin layout and rules, and the bundled plugins |
+| [tests/AGENTS.md](tests/AGENTS.md) | Tests |
+
+Root-owned files: `a0lite/__main__.py`, `a0lite/config.json`, `install.sh`, `release.json`, `.github/workflows/release.yml`, `pyproject.toml`, `uv.lock`, `README.md`, `.gitignore`.
