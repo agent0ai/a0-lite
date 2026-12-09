@@ -13,8 +13,9 @@ USAGE = "A parameter is set as <path>=<value>, such as temperature=0.7"
 
 
 def sent(body: dict) -> dict:
-    """A body without what is set to null: that takes back a value of a config further away."""
-    return {key: sent(value) if isinstance(value, dict) else value for key, value in body.items() if value is not None}
+    """A body without what is set to null, which takes back a value of a config further away, and without an object that leaves empty."""
+    found = {key: sent(value) if isinstance(value, dict) else value for key, value in body.items() if value is not None}
+    return {key: value for key, value in found.items() if value != {}}
 
 
 @after("extensions.llm.current")

@@ -98,7 +98,7 @@ class PluginsTest(unittest.IsolatedAsyncioTestCase):
         from core import plugins
 
         self.assertEqual(sys.modules["plugins.acme.tools.extensions.ext"].LEVEL, "home")  # the project is not trusted yet
-        self.assertEqual([p.name for p in plugins.enabled()][:2], ["a0lite/acp", "a0lite/codex"])
+        self.assertEqual([p.name for p in plugins.enabled()][:2], ["a0lite/acp", "a0lite/anthropic"])
         self.assertIsNone(commands.find("goal"))  # a built-in plugin that is off: no command, no prompt
         self.assertIsNotNone(commands.find("transcript"))
         self.assertEqual(config.load()["providers"]["codex"]["api"], "codex")  # a plugin brings its own preset

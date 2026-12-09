@@ -20,6 +20,7 @@ a0lite info       # what applies here: config roots, plugins, skills
 a0lite resume ID  # continue an earlier chat
 a0lite provider   # choose the provider and its API key
 a0lite model      # choose the model
+a0lite reasoning  # how much the model thinks: reasoning high, reasoning default
 a0lite params     # parameters sent with every request: params temperature=0.7
 a0lite update     # update A0 Lite; a newer version is also offered when a session starts
 a0lite sessions   # running sessions; a0lite --session=ID <command> runs a command inside one
@@ -32,7 +33,7 @@ Your own config is in `~/.a0lite/config`, which mirrors your folders: `~/.a0lite
 
 `/plugins` lists the plugins and turns them on and off; `a0lite plugins install author/repo` installs one from GitHub with what it depends on, and `a0lite plugins check author/repo` shows that first.
 
-The provider `codex` uses a ChatGPT subscription instead of an API key: choosing it shows an address and a code to sign in with.
+The providers `anthropic` and `gemini` talk to Claude and Gemini over their own APIs. The provider `codex` uses a ChatGPT subscription instead of an API key: choosing it shows an address and a code to sign in with.
 
 ## Extend
 

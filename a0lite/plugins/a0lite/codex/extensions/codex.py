@@ -5,6 +5,7 @@ It brings the provider `codex`, and serves any provider with `"api": "codex"`. T
 
 import asyncio
 import base64
+import copy
 import json
 import time
 import urllib.error
@@ -18,7 +19,7 @@ from extensions import chat, llm
 from extensions.input import Box, draw, run
 
 
-PRESET = {"url": "https://chatgpt.com/backend-api/codex", "api": "codex", "key": ""}  # the provider this plugin brings
+PRESET = {"url": "https://chatgpt.com/backend-api/codex", "api": "codex", "key": "", "reasoning": {"field": "reasoning/effort"}}  # the provider this plugin brings
 AUTH = "https://auth.openai.com"
 CLIENT = "app_EMoamEEZ73f0CkXaXp7hrann"  # the Codex command line's, which the subscription is open to
 VERSION = "1.0.0"  # the client version the list of models is asked for
@@ -89,7 +90,7 @@ async def login() -> bool:
 def preset(call: Call) -> None:
     """The provider `codex` is there without being configured; what the config says of it stands."""
     if call.exception is None:
-        call.result = config.merge({"providers": {"codex": dict(PRESET)}}, call.result)
+        call.result = config.merge({"providers": {"codex": copy.deepcopy(PRESET)}}, call.result)
 
 
 @after("extensions.model.choose_provider")

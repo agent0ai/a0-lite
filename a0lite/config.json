@@ -1,14 +1,24 @@
 {
   "providers": {
     "a0": {"url": "https://llm.agent-zero.ai/v1", "body": {"venice_parameters": {"include_venice_system_prompt": false}}},
-    "openrouter": {"url": "https://openrouter.ai/api/v1"},
+    "openrouter": {"url": "https://openrouter.ai/api/v1", "reasoning": {"field": "reasoning/effort"}},
     "venice": {"url": "https://api.venice.ai/api/v1", "body": {"venice_parameters": {"include_venice_system_prompt": false}}},
     "openai": {"url": "https://api.openai.com/v1"},
     "groq": {"url": "https://api.groq.com/openai/v1"},
     "deepseek": {"url": "https://api.deepseek.com/v1"},
     "mistral": {"url": "https://api.mistral.ai/v1"},
     "xai": {"url": "https://api.x.ai/v1"},
+    "together": {"url": "https://api.together.xyz/v1"},
+    "fireworks": {"url": "https://api.fireworks.ai/inference/v1"},
+    "cerebras": {"url": "https://api.cerebras.ai/v1"},
+    "nvidia": {"url": "https://integrate.api.nvidia.com/v1"},
+    "huggingface": {"url": "https://router.huggingface.co/v1"},
+    "moonshot": {"url": "https://api.moonshot.ai/v1"},
+    "alibaba": {"url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"},
+    "zai": {"url": "https://api.z.ai/api/paas/v4"},
     "ollama": {"url": "http://localhost:11434/v1", "key": ""},
-    "lmstudio": {"url": "http://localhost:1234/v1", "key": ""}
+    "lmstudio": {"url": "http://localhost:1234/v1", "key": ""},
+    "llamacpp": {"url": "http://localhost:8080/v1", "key": ""},
+    "vllm": {"url": "http://localhost:8000/v1", "key": ""}
   }
 }

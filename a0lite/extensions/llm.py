@@ -69,12 +69,16 @@ def current() -> tuple[Provider, str]:
 
 
 @extensible
+def auth(provider: Provider) -> dict[str, str]:
+    """The headers that carry the provider's key: a bearer token; none without a key."""
+    key = config.resolve(provider.key)
+    return {"Authorization": f"Bearer {key}"} if key else {}
+
+
+@extensible
 def fetch(provider: Provider, path: str, body: dict | None = None):
     """Open a request to the provider, a POST when there is a body; blocks, so call it from a thread."""
-    headers = {"Content-Type": "application/json", "User-Agent": "a0lite"}
-    if key := config.resolve(provider.key):
-        headers["Authorization"] = f"Bearer {key}"
-    headers.update(provider.headers)
+    headers = {"Content-Type": "application/json", "User-Agent": "a0lite", **auth(provider), **provider.headers}
     data = json.dumps(body).encode() if body else None
     try:
         return urllib.request.urlopen(urllib.request.Request(provider.url.rstrip("/") + path, data, headers), timeout=600)

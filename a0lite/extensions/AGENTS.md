@@ -28,6 +28,7 @@ The bundled extensions: what A0 Lite does beyond dispatching and cannot be turne
 | `cache.py` | The prompt cache: the share of a conversation the provider took from its cache, told in `/context` |
 | `model.py` | `/provider` and `/model`: choosing provider, API key and model, in dialogs or by name |
 | `params.py` | Request parameters of a provider and of each of its models, merged; `/params` |
+| `reasoning.py` | `/reasoning` (`/thinking`, `/effort`): how much the current model thinks, as a level its provider is sent |
 | `commands.py` | `/help` (`/?`), `/init`, `/clear` (`/new`), `/reload` (`/restart`), `/exit` (`/quit`) |
 | `info.py` | `/info`: what this A0 Lite is and what applies here |
 | `trust.py` | The question whether the `.a0lite` and the `AGENTS.md` of a project folder are used; `/trust` |
@@ -151,17 +152,24 @@ text = await run(Box(label="Chat name"))
 - A request to a provider that is unavailable is tried again (`patient`, around every API): at once, then every minute, after 15 minutes every 5 minutes, after 2 hours every 15 minutes (`WAITS`), without an end; interrupting the turn ends it. Unavailable (`Unavailable`, `passing(code)`) means no connection, a timeout, the status 408, 429 or 5xx, or a connection that broke; any other answer, such as 400, 401 or 404, is raised at once. `waiting(error)` writes the error once, from the second failure. Once a piece of the reply has arrived the failure is raised to the caller, whose reply is half shown; `LOST` names the exceptions that mean it.
 - `usage` holds the token counts the provider reported with the last reply (`prompt_tokens`, `completion_tokens`, `total_tokens`), empty when it reported none. `models(provider)` lists model ids from `GET /models`.
 - `APIS` maps an API name to `async (provider, model, messages, on_text, tools) -> message`; an API fills `usage`. `chat` is chat completions with `stream: true`, sending only `model`, `messages`, `stream_options` asking for the usage, and the provider's `body`, which can override any of them. An extension adds an API with one entry; `events(provider, path, body)` gives it the events of a streamed `POST` as they come.
-- HTTP is `urllib` in a thread (`fetch`), sent with a bearer key when there is one and with the provider's `headers`, which an extension may also set on the `Provider` in a `@before` of `fetch`. An HTTP or connection error is raised as `RuntimeError` naming the provider.
+- HTTP is `urllib` in a thread (`fetch`), sent with the headers of `auth(provider)`, a bearer key when there is one, and with the provider's `headers`, which an extension may also set on the `Provider` in a `@before` of `fetch`. A provider that takes its key another way extends `auth`. An HTTP or connection error is raised as `RuntimeError` naming the provider.
 - Tools: `tools` is a list in the chat-completions format and goes out as the `tools` field; white space a reply starts with is dropped, so a model that sends line breaks ahead of a call writes nothing; the calls the model makes come back in the message as `tool_calls`, put together from the pieces of the stream (by `index`, or whole when a provider names none; a call without an id gets one). This format is the only one the rest of A0 Lite sees.
 - A provider that answers a request with tools by an error naming tools is remembered in `without_tools` for the session, and the request is sent again as text (`tooltext.py`); so is every later one, with or without tools, since the conversation may hold calls by then. `"tools": "text"` in the config asks for text from the start, for a model that takes the field and ignores it.
 
 ### Request parameters (`params.py`)
 
 - Config: `providers.<name>.body` is sent with every request to the provider, `providers.<name>.models.<model id>.body` with every request to that model. Both merge across the config roots like all settings, so the bundled `config.json` holds defaults (`venice` and `a0` are told not to add the Venice system prompt) and a closer root changes single values.
-- `merged` (`@after` of `llm.current`) puts the model's body over the provider's, dict into dict, and leaves out what is `null` (`sent`): `null` in a closer root takes back a value from one further away. Every API gets the result as `provider.body`.
+- `merged` (`@after` of `llm.current`) puts the model's body over the provider's, dict into dict, and leaves out what is `null` and an object that leaves empty (`sent`): `null` in a closer root takes back a value from one further away. Every API gets the result as `provider.body`.
 - `params` writes what the current model is sent, as JSON. `params <path>=<value> ...` saves values to the closest config root and notes the call for the conversation. A value is read as JSON, as plain text when it is none; nothing behind the `=` saves `null`. Several are split at the white space ahead of each `<path>=`, so a value may hold spaces.
 - Paths use `/`, since model ids hold periods (`keys`). A path that does not start with `providers/` is inside the body of the current model: `temperature`, `reasoning/effort`. A full path is `providers/<name>/body/<parameter>` or `providers/<name>/models/<model id>/body/<parameter>`; a model id may hold slashes itself and ends where `/body/` begins.
 - Parameters are not checked: they are the fields the provider documents, and a wrong one comes back as the provider's error with the next request.
+
+### Reasoning (`reasoning.py`)
+
+- Config: `providers.<name>.reasoning` says how the provider takes the level: `field`, a path of `/params` inside the request, and `levels`, those to offer. Without it the field is `reasoning_effort` (`FIELD`) and all of `LEVELS` are offered: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`. `known()` is both for the current provider. A provider whose field differs says so where it is defined: `openrouter` in the bundled `config.json`, a plugin's provider in its preset.
+- `reasoning` opens a list of `default` and the levels, with the level that is set highlighted; `reasoning <level>` sets it without asking, and takes any text, so a level that is not listed can be sent. Where nothing can be asked, `reasoning` alone writes the level that is set (`level()`).
+- The level is saved as a parameter of the current model, where `/params` keeps them and shows it. `default` saves `null`: no level is sent and the model thinks as much as it does by itself.
+- Nothing is checked, as with every parameter: levels are per provider, not per model, and a model that does not take one answers the next request with its error, or ignores it.
 
 ### Agent (`agent.py`)
 

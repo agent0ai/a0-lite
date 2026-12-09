@@ -9,7 +9,9 @@ The plugins A0 Lite ships with, under the author `a0lite`: features that work li
 | Plugin | Files in its `extensions/` | Owns |
 | --- | --- | --- |
 | `acp` | `acp.py` | `acp`: A0 Lite as an agent of the Agent Client Protocol: the router a client starts and the worker of each session |
+| `anthropic` | `anthropic.py` | Claude as a provider: the Messages API of Anthropic |
 | `codex` | `codex.py` | A ChatGPT subscription as a provider: the sign-in, its tokens, the Responses API of Codex |
+| `gemini` | `gemini.py` | Gemini as a provider: the Gemini API of Google |
 | `goal` | `goal.py`, and `prompts/goal.md` | `/goal`: an objective the agent is asked about after every turn until it rests |
 | `transcript` | `transcript.py` | `/transcript`: the whole conversation with tool calls and results |
 | `image` | `image.py`, `refused.py` | `/image`: show the model an image file; images a model refuses are taken out of the conversation |
@@ -37,9 +39,31 @@ The plugins A0 Lite ships with, under the author `a0lite`: features that work li
 - Not there: the client's file system and terminal (A0 Lite works in its own shell), permission requests (it asks for none), MCP servers, history sent again on `session/load` (so only `session/resume` is offered), images. Nobody can be asked in a worker, so a command takes arguments or reports, as from a shell without a terminal.
 - A worker that ends by itself, as on `/reload` or `/exit`, takes its session with it: the router forgets it, and a request it had not answered stays open. Workers are not stopped while the client runs, also when their session rests.
 
+### Anthropic (`anthropic/extensions/anthropic.py`)
+
+- A provider with `"api": "anthropic"` is served over the Messages API; the plugin brings the provider `anthropic` itself (`PRESET`, at `https://api.anthropic.com/v1` with the header `anthropic-version`), whose key is `$ANTHROPIC_API_KEY`. Its reasoning level is `output_config/effort`, from `low` to `max`. The key goes as the bearer token every provider gets.
+- Models come from `GET /models?limit=1000`. `max_tokens`, which the API requires, is the most the model can write, asked once per model from `GET /models/<id>` and kept in `limits`.
+- `claude` is the API (`llm.APIS["anthropic"]`): `POST /messages`, streamed. System messages go as `system`, the rest as messages of user and assistant by turns (`turns`): what follows of the same side joins it, so the results of a turn's tool calls and what the user sent behind them are one message. Tool calls are `tool_use` blocks, results `tool_result`, images `image` with a base64 source.
+- Thinking is left to the model, nothing asks for it or turns it off. A reply that holds thinking keeps its content blocks as they came in `_extras["anthropic.content"]`, and they are sent back in place of what would be built from the message: the API wants them unchanged.
+- Thinking holds only for the conversation it came from: after a compaction or another change of what was sent before, the API refuses it with a 400 that names the `thinking` block. `claude` then drops what was kept from every message and asks once more; the conversation goes on without that thinking.
+- Cache: every request has `cache_control` at its top, so the API reads what was sent before from the cache and writes the rest there.
+- Usage is counted the way `llm.usage` has it: the prompt is `input_tokens` plus what was read from the cache and written to it, and what was read is `cached_tokens`.
+- A reply that stops with `refusal`, and an error inside the stream, are raised; an overloaded or rate-limited one as `llm.Unavailable`.
+
+### Gemini (`gemini/extensions/gemini.py`)
+
+- A provider with `"api": "gemini"` is served over the Gemini API; the plugin brings the provider `gemini` itself (`PRESET`, at `https://generativelanguage.googleapis.com/v1beta`), whose key is `$GEMINI_API_KEY`. Its reasoning level is `generationConfig/thinkingConfig/thinkingLevel`, from `minimal` to `high`.
+- `key` (`@before` of `llm.auth`) sends the key as `x-goog-api-key`: Google refuses a request that has a key as bearer token.
+- Models come from `GET /models?pageSize=1000`: those that support `generateContent`, without the `models/` in front.
+- `generate` is the API (`llm.APIS["gemini"]`): `POST /models/<model>:streamGenerateContent?alt=sse`. System messages go as `systemInstruction`, the rest as contents of `user` and `model` by turns (`contents`), joined like the turns of Anthropic. Tool calls are `functionCall` parts, results `functionResponse` parts that name the function, and its id when the model gave one, images `inlineData`. Tools are declared with `parametersJsonSchema`.
+- A call the model gave no id gets `call_<n>`, counted within the reply.
+- What the model signs: a reply with a `thoughtSignature` keeps its parts as they came in `_extras["gemini.parts"]`, and they are sent back in place of what would be built from the message. Gemini 3 and newer refuse the result of a tool call whose signature is missing.
+- Usage: `promptTokenCount` is the prompt, everything else of `totalTokenCount` the completion, thoughts included; `cachedContentTokenCount` is `cached_tokens`.
+- A prompt that is blocked (`promptFeedback.blockReason`) and an error inside the stream are raised.
+
 ### ChatGPT subscription (`codex/extensions/codex.py`)
 
-- A provider with `"api": "codex"` is served by a ChatGPT subscription; the plugin brings the provider `codex` itself (`PRESET`, at `https://chatgpt.com/backend-api/codex` with `"key": ""`): `preset` puts it under what `core.config.load` returns, so the config can still change it and it is gone with the plugin. The backend is the one the Codex command line uses and is not a documented API: `CLIENT` is that command line's client id.
+- A provider with `"api": "codex"` is served by a ChatGPT subscription; the plugin brings the provider `codex` itself (`PRESET`, at `https://chatgpt.com/backend-api/codex` with `"key": ""` and the reasoning level in `reasoning/effort`): `preset` puts it under what `core.config.load` returns, so the config can still change it and it is gone with the plugin. The backend is the one the Codex command line uses and is not a documented API: `CLIENT` is that command line's client id.
 - Sign-in: choosing the provider in the `/provider` dialog runs `login()`, the device code flow. A dialog shows the address to open and the code to enter there, and closes by itself once the user has signed in; after `VALID` (15 minutes) it says that the code is no longer valid. Esc leaves it and the provider is not chosen. With a sign-in already there the dialog asks first whether to keep it. `provider codex` by name does not sign in.
 - Tokens: `CODEX_ACCESS_TOKEN` and `CODEX_REFRESH_TOKEN` in the `.env` of the global config root, written by `grant(values)` with `config.set_env`. They are read from the files on every request, not from the environment, so a token another session renewed is the one used.
 - `sign` (`@before` of `llm.fetch`) puts the access token, its account id and `session-id`, the id of the chat, into the provider's `headers`. The backend caches the prompt only for requests that name the same session. An access token that runs out within a minute is renewed first. Without tokens, or when renewing is refused, the request fails with `SIGN_IN`.

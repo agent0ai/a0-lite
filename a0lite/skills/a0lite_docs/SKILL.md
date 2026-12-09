@@ -29,6 +29,7 @@ It runs inside this very session, which `$A0LITE_SESSION` names, and prints what
 | `title <text>` | Name this chat; shown in the status above the input |
 | `context` | Context in use, its limits, and what takes how much |
 | `model`, `provider`, `statusline`, `resume` | Without arguments: the current model, provider, status line, or the saved chats |
+| `reasoning`, `reasoning <level>` | How much the model thinks: the level that is set, or set it: `default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`. Not every model takes every level; a wrong one fails your next request, `default` takes it back |
 | `params`, `params <path>=<value> ...` | What the model is sent with every request, or set it, see "Model parameters" below |
 | `statusline <item> ...` | Show these status items in this order and turn the others off |
 | `stop`, `pause` | Interrupt your own turn now, or hold it once the running tools are done until the user lets it go on |
@@ -61,9 +62,9 @@ $A0LITE params providers/openrouter/models/org/model-1.5/body/seed=7    # for an
 - Path parts are separated by `/`. A path that does not start with `providers/` is a parameter of the current model. In a full path the model id may hold slashes itself; it ends at `/body/`.
 - A value is JSON (`0.7`, `true`, `'{"a": 1}'` in quotes), or plain text when it is not.
 - The parameters of a model are merged over those of its provider. They are kept in `config.json` of the closest config root as `providers.<name>.body` and `providers.<name>.models.<model id>.body`.
-- Names are the provider's own, nothing is checked: how much a model reasons is `reasoning_effort` at most providers and `reasoning/effort` at `codex` and `openrouter`. A parameter the provider does not take fails your next request with its error; take it back then.
+- Names are the provider's own, nothing is checked: how much a model reasons is set with `reasoning <level>`, which knows the field of each provider. A parameter the provider does not take fails your next request with its error; take it back then.
 
-The provider `codex` is a ChatGPT subscription: only the user can sign in, by choosing it in the `/provider` dialog.
+The providers `anthropic` and `gemini` speak the APIs of Anthropic and Google themselves; every other one is reached over chat completions. The provider `codex` is a ChatGPT subscription: only the user can sign in, by choosing it in the `/provider` dialog.
 
 ## Messages from outside
 
@@ -88,7 +89,7 @@ The paths are relative to the installation, the folder two levels above this fil
 | `core/AGENTS.md` | The kernel: the extension system (`@extensible`, `@before`, `@after`, `@wrap`), commands, text in and out |
 | `extensions/AGENTS.md` | Every bundled extension and the rules for writing one: input box and dialogs, chats, config, models, agent, tools, skills, sessions, compaction, the status line and how a plugin adds an item to it |
 | `plugins/AGENTS.md` | How a plugin is laid out, turned on and off, and installed |
-| `plugins/a0lite/AGENTS.md` | The bundled plugins: `acp`, `codex`, `goal`, `transcript`, `image`, `update` |
+| `plugins/a0lite/AGENTS.md` | The bundled plugins: `acp`, `anthropic`, `codex`, `gemini`, `goal`, `transcript`, `image`, `update` |
 | `prompts/` | The prompts that are sent: `system.md`, `compaction.md`, `tools.md`, `steer.md`; a plugin brings its own, as `goal` does |
 
 ## Changing A0 Lite

@@ -104,6 +104,60 @@ class Codex(BaseHTTPRequestHandler):
         pass
 
 
+class Claude(BaseHTTPRequestHandler):
+    """The Messages API: thinking and a tool call first, then text once the result is there; thinking of an edited history is refused."""
+
+    asked: list[dict] = []
+
+    def do_GET(self):
+        self.answer({"max_tokens": 9} if self.path == "/models/a" else {"data": [{"id": "b"}, {"id": "a"}]})
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if (self.headers["Authorization"], self.headers["anthropic-version"]) != ("Bearer secret", "v"):
+            return self.answer({}, 401)
+        Claude.asked.append(body)
+        if "edited" in body["system"] and "thinking" in json.dumps(body["messages"]):
+            return self.answer("messages.1.content.0: Invalid `signature` in `thinking` block.", 400)
+        blocks = [({"type": "text", "text": ""}, {"text": "\nhe"}, {"text": "llo"})]
+        if len(Claude.asked) == 1:
+            thought = {"type": "thinking", "thinking": "", "signature": ""}, {"thinking": "hm"}, {"signature": "s"}
+            blocks = [thought, ({"type": "tool_use", "id": "t1", "name": "terminal", "input": {}}, {"partial_json": '{"command":'}, {"partial_json": ' "ls"}'})]
+        usage = {"input_tokens": 2, "cache_read_input_tokens": 3, "cache_creation_input_tokens": 1, "output_tokens": 0}
+        events = [{"type": "message_start", "message": {"usage": usage}}]
+        for index, (start, *deltas) in enumerate(blocks):
+            events.append({"type": "content_block_start", "index": index, "content_block": start})
+            events += [{"type": "content_block_delta", "index": index, "delta": delta} for delta in deltas]
+        events.append({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 4}})
+        self.answer("".join(f"data: {json.dumps(event)}\n\n" for event in events))
+
+    answer, log_message = Codex.answer, Codex.log_message
+
+
+class Gemini(BaseHTTPRequestHandler):
+    """The Gemini API: a signed function call first, then text once the result is there."""
+
+    asked: list[dict] = []
+
+    def do_GET(self):
+        made = [("models/b", ["generateContent"]), ("models/a", ["generateContent"]), ("models/voice", [])]
+        self.answer({"models": [{"name": name, "supportedGenerationMethods": does} for name, does in made]})
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if (self.headers["Authorization"], self.headers["x-goog-api-key"]) != (None, "secret") or "/models/a:stream" not in self.path:
+            return self.answer({}, 401)
+        Gemini.asked.append(body)
+        chunks = [[{"text": "\nhe"}], [{"text": "llo"}]]
+        if len(Gemini.asked) == 1:
+            chunks = [[{"functionCall": {"name": "terminal", "args": {"command": "ls"}}, "thoughtSignature": "s"}]]
+        events = [{"candidates": [{"content": {"role": "model", "parts": parts}}]} for parts in chunks]
+        events.append({"usageMetadata": {"promptTokenCount": 5, "cachedContentTokenCount": 3, "totalTokenCount": 9}})
+        self.answer("".join(f"data: {json.dumps(event)}\n\n" for event in events))
+
+    answer, log_message = Codex.answer, Codex.log_message
+
+
 class LlmTest(unittest.TestCase):
     def setUp(self):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
@@ -224,6 +278,71 @@ class LlmTest(unittest.TestCase):
             {"type": "function_call_output", "call_id": "c1", "output": "done"},
         ])
 
+    def serve(self, handler) -> str:
+        """Start a server of the handler; its address."""
+        server = HTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_port}"
+
+    def test_claude_gets_its_thinking_back_as_it_came_until_the_history_is_edited(self):
+        import plugins.a0lite.anthropic.extensions.anthropic as anthropic
+
+        self.assertEqual(self.config.load()["providers"]["anthropic"], anthropic.PRESET)
+        own = {"url": self.serve(Claude), "api": "anthropic", "key": "secret", "headers": {"anthropic-version": "v"}}
+        self.config.save({"provider": "own", "model": "a", "providers": {"own": own}})
+        tools = [{"type": "function", "function": {"name": "terminal", "parameters": {"type": "object"}}}]
+        self.assertEqual(asyncio.run(self.llm.models(self.llm.current()[0])), ["a", "b"])
+        messages = [{"role": "system", "content": "be brief"}, {"role": "user", "content": "hi"}]
+        messages.append(asyncio.run(self.llm.complete(messages, tools=tools)))
+        call = {"id": "t1", "type": "function", "function": {"name": "terminal", "arguments": '{"command": "ls"}'}}
+        came = [{"type": "thinking", "thinking": "hm", "signature": "s"}, {"type": "tool_use", "id": "t1", "name": "terminal", "input": {"command": "ls"}}]
+        self.assertEqual(messages[-1], {"role": "assistant", "content": "", "tool_calls": [call], "_extras": {"anthropic.content": came}})
+        picture = {"type": "image_url", "image_url": {"url": "data:image/png;base64,eA=="}}
+        messages += [{"role": "tool", "tool_call_id": "t1", "content": "done"}, {"role": "user", "content": [picture]}]
+        reply = asyncio.run(self.llm.complete(messages, lambda text: None, tools))
+        self.assertEqual(reply, {"role": "assistant", "content": "hello"})
+        counted = {"prompt_tokens": 6, "completion_tokens": 4, "total_tokens": 10, "prompt_tokens_details": {"cached_tokens": 3}}
+        self.assertEqual(self.llm.usage, counted)  # what was read from the cache and written there is part of the prompt
+        first, second = Claude.asked
+        self.assertEqual((first["system"], first["max_tokens"], first["cache_control"]), ("be brief", 9, {"type": "ephemeral"}))
+        self.assertEqual(first["tools"], [{"name": "terminal", "description": "", "input_schema": {"type": "object"}}])
+        self.assertEqual(first["messages"], [{"role": "user", "content": [{"type": "text", "text": "hi"}]}])
+        result = {"type": "tool_result", "tool_use_id": "t1", "content": [{"type": "text", "text": "done"}]}
+        image = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "eA=="}}
+        self.assertEqual(second["messages"][1:], [{"role": "assistant", "content": came}, {"role": "user", "content": [result, image]}])
+        messages[0]["content"] = "edited"  # as a compaction does: the thinking is refused, and the conversation goes on without it
+        self.assertEqual(asyncio.run(self.llm.complete(messages, lambda text: None, tools))["content"], "hello")
+        self.assertEqual((len(Claude.asked), messages[2]["_extras"], Claude.asked[-1]["messages"][1]["content"]), (4, {}, came[1:]))
+
+    def test_gemini_takes_its_key_in_its_own_header_and_gets_what_it_signed_back(self):
+        import plugins.a0lite.gemini.extensions.gemini as gemini
+
+        self.assertEqual(self.config.load()["providers"]["gemini"], gemini.PRESET)
+        own = {"url": self.serve(Gemini), "api": "gemini", "key": "secret"}
+        self.config.save({"provider": "own", "model": "a", "providers": {"own": own}})
+        tools = [{"type": "function", "function": {"name": "terminal", "parameters": {"type": "object"}}}]
+        self.assertEqual(asyncio.run(self.llm.models(self.llm.current()[0])), ["a", "b"])  # those that write text
+        messages = [{"role": "system", "content": "be brief"}, {"role": "user", "content": "hi"}]
+        messages.append(asyncio.run(self.llm.complete(messages, tools=tools)))
+        call = {"id": "call_1", "type": "function", "function": {"name": "terminal", "arguments": '{"command": "ls"}'}}
+        came = [{"functionCall": {"name": "terminal", "args": {"command": "ls"}}, "thoughtSignature": "s"}]
+        self.assertEqual(messages[-1], {"role": "assistant", "content": "", "tool_calls": [call], "_extras": {"gemini.parts": came}})
+        picture = {"type": "image_url", "image_url": {"url": "data:image/png;base64,eA=="}}
+        messages += [{"role": "tool", "tool_call_id": "call_1", "content": "done"}, {"role": "user", "content": [picture]}]
+        reply = asyncio.run(self.llm.complete(messages, lambda text: None, tools))
+        self.assertEqual(reply, {"role": "assistant", "content": "hello"})
+        counted = {"prompt_tokens": 5, "completion_tokens": 4, "total_tokens": 9, "prompt_tokens_details": {"cached_tokens": 3}}
+        self.assertEqual(self.llm.usage, counted)
+        first, second = Gemini.asked
+        self.assertEqual(first["systemInstruction"], {"parts": [{"text": "be brief"}]})
+        declared = [{"name": "terminal", "description": "", "parametersJsonSchema": {"type": "object"}}]
+        self.assertEqual((first["tools"], first["contents"]), ([{"functionDeclarations": declared}], [{"role": "user", "parts": [{"text": "hi"}]}]))
+        result = {"functionResponse": {"name": "terminal", "response": {"output": "done"}}}
+        image = {"inlineData": {"mimeType": "image/png", "data": "eA=="}}
+        self.assertEqual(second["contents"][1:], [{"role": "model", "parts": came}, {"role": "user", "parts": [result, image]}])
+
     def test_images_a_model_refuses_are_removed_the_newest_first_and_the_request_is_sent_again(self):
         import extensions.agent as agent
         import extensions.chat as chat
@@ -283,6 +402,22 @@ class LlmTest(unittest.TestCase):
         self.assertEqual(self.llm.current()[0].body, {"keep": 1, "drop": 2, "deep": {"a": 1}, "top": True, "x": 1})
         with self.assertRaisesRegex(ValueError, "full path"):
             params.params("providers/far/top=1")
+
+    def test_reasoning_is_a_level_in_the_field_the_provider_names_and_default_takes_it_back(self):
+        import extensions.reasoning as reasoning
+
+        far = {"url": "u", "reasoning": {"field": "think/effort", "levels": ["low", "high"]}}
+        self.config.save({"provider": "far", "model": "m", "providers": {"far": far, "plain": {"url": "u"}}})
+        self.assertEqual((reasoning.known(), reasoning.level()), (("think/effort", ["low", "high"]), "default"))
+        with contextlib.redirect_stdout(io.StringIO()) as shown:
+            asyncio.run(reasoning.reasoning("high"))
+            asyncio.run(reasoning.reasoning(""))  # no terminal to ask in: it says what is set
+        self.assertEqual((self.llm.current()[0].body, shown.getvalue()), ({"think": {"effort": "high"}}, "Reasoning changed to high\nhigh\n"))
+        asyncio.run(reasoning.reasoning("default"))
+        self.assertEqual((self.llm.current()[0].body, reasoning.level()), ({}, "default"))
+        self.config.save({"provider": "plain"})  # a provider that names nothing: the usual field, every level, and any other value
+        asyncio.run(reasoning.reasoning("extreme"))
+        self.assertEqual((reasoning.known(), self.llm.current()[0].body), (("reasoning_effort", reasoning.LEVELS), {"reasoning_effort": "extreme"}))
 
     def test_conversation_is_kept_with_the_chat_and_comes_back_with_it(self):
         import extensions.agent as agent
