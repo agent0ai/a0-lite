@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
 
-from core import config, extensions, paths
+from core import config, extensions, paths, ui
 
 CALL = {"name": "shout", "arguments": {"text": "hi"}}
 
@@ -101,8 +101,8 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(call["content"], "On it." if model == "plain" else "")
             self.assertEqual(call.get("_extras", {}).get("llm.reasoning"), "why" if model == "native" else None)  # kept to be read
             self.assertEqual((set(doing), bool(doing.clear())), ({"Writing"}, False))  # a call that arrives is written, as a reply is
-            turn = "\n".join(text for (text,) in self.written)  # replies and steps as they come, then the line
-            self.assertRegex(turn, rf"^\n?(On it\.\n\n)?⬢ hi\n\nit said [^✔]*\n\n✔ Done \d\d:\d\d {model} 0s ↻2$")
+            turn = "\n".join(text for (text,) in self.written).replace(ui.CUT, "✂")  # replies and steps as they come, then the line
+            self.assertRegex(turn, rf"^\n?(On it\.\n\n)?⬢ hi✂\n\nit said [^✔]*\n\n✔ Done \d\d:\d\d {model} 0s ↻2$")
         self.agent.messages.clear()
         self.written.clear()
         replies = [ConnectionResetError("reset"), {"role": "assistant", "content": "Whole."}]
@@ -251,9 +251,15 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         progress.flow()  # what is whole is written: not the table that may grow, which is set apart from the code above it
         self.assertRegex("\n".join(progress.rows()), r"^\na +b\n━+ +━+\n1 *\n\nWriting\.\.\. 0s ↻1 ↑2k ↓40$")
         progress.end("Interrupted")
-        written = "\n".join(text for text, *_ in self.written[-5:])
-        code = r"One\n\n  code\n  ?\n  \| a \| b \|\n  more"
-        self.assertRegex(written, rf"^Looking\.\n\n⬢ a long \^Cx+…  1m 15s\n\n{code}\n\na +b\n━+ +━+\n1 *\n\n■ Interrupted \d\d:\d\d 0s ↻1 ↑2k ↓40$")
+        said, row, code, table, ended = (text for text, *_ in self.written[-5:])  # written as they are, to be laid out for any window
+        self.assertEqual((said, row), ("Looking.\n", "⬢ a long ^C" + "x" * 80 + ui.CUT + "  1m 15s"))
+        self.assertEqual((code, table), ("\nOne\n\n```\ncode\n\n| a | b |\nmore\n```", "\n| a | b |\n|---|---|\n| 1\n"))
+        self.assertRegex(ended, r"^■ Interrupted \d\d:\d\d 0s ↻1 ↑2k ↓40$")
+        layout = progress.box.layout
+        self.assertEqual(layout(row, 30), ["⬢ a long ^C" + "x" * 10 + "…\x1b[0m  1m 15s"])  # cut where the window ends, the time kept
+        self.assertEqual(layout(row, 200), [row.replace(ui.CUT, "")])
+        self.assertRegex("\n".join(layout(code, 40, "md")), r"^\nOne\n\n  code\n  ?\n  \| a \| b \|\n  more$")
+        self.assertRegex("\n".join(layout(table, 40, "md")), r"^\na +b\n━+ +━+\n1 *\n$")
         self.assertEqual((progress.rows(), progress.steps), ([], []))
         progress.stream("Whole.\n\n")
         progress.flow()
@@ -279,8 +285,8 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         self.tools.group(1)
         await call("preview", "a\n\tb\nc\nd\ne\nf\n"), await call("default")
         progress.end()
-        written = "\n".join(text for text, *_ in self.written if not text.startswith("Verbosity"))
-        self.assertRegex(written, r"^\n⬢ ⬢1m15s ⬢1m15s─⬢─⬢\n⬢ ls\n└a\n {9}b\n c\n d\n…e\n\n⬢ ls\n\n✔ Done ")
+        written = "\n".join(text for text, *_ in self.written if not text.startswith("Verbosity")).replace(ui.CUT, "✂")
+        self.assertRegex(written, r"^\n⬢ ⬢1m15s ⬢1m15s─⬢─⬢\n⬢ ls✂\n└a✂\n {9}b✂\n c✂\n d✂\n…e✂\n\n⬢ ls✂\n\n✔ Done ")
         with self.assertRaisesRegex(ValueError, "No verbosity loud"):
             await progress.verbosity("loud")
         for command in (steer.stop_now, steer.pause_now):

@@ -107,7 +107,8 @@ async def forward(call: Call) -> None:
 @before("core.ui.write", order=-1000)  # ahead of all that reacts to output on the screen
 def capture(call: Call) -> None:
     if (output := captured.get()) is not None:
-        output.append(str(call.args[0] if call.args else call.kwargs.get("text", "")) + call.kwargs.get("end", "\n"))
+        text = str(call.args[0] if call.args else call.kwargs.get("text", "")) + call.kwargs.get("end", "\n")
+        output.append(ui.MARK.sub("", text))  # as it is, like all that is written where nobody lays it out
         call.result = None
 
 

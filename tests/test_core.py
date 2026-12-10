@@ -300,5 +300,25 @@ class HierarchyTest(unittest.TestCase):
         self.assertEqual([file.read_text() for file in context.files()], ["project", "work", "home"])
 
 
+class OutputTest(unittest.TestCase):
+    def test_marks_are_written_only_where_output_is_laid_out_and_marked_text_goes_out_whole(self):
+        from core import ui
+
+        class Stream(list):
+            write, flush = list.append, lambda self: None
+
+        self.enterContext(mock.patch.object(ui, "midline", False))
+        with mock.patch.object(sys, "stdout", Stream()) as out:
+            ui.write(f"row{ui.CUT} 9s")
+            ui.write("**a**\nb", mark="md")
+            self.assertEqual(out, ["row 9s\n", "**a**\nb\n"])  # nobody lays it out: as it is
+        with mock.patch.object(sys, "stdout", Stream()) as out, mock.patch.object(ui, "marked", True):
+            ui.write("half", end="")
+            ui.write("**a**\nb", mark="md")  # in one piece, on lines of its own
+            ui.write(f"row{ui.CUT} 9s")
+            self.assertEqual(out, ["half", "\n", "\x1b_md\x1b\\**a**\nb\n", "row\x1b_\x1b\\ 9s\n"])
+            self.assertEqual((ui.MARK.match(out[2])[1], ui.MARK.match(out[3])), ("md", None))
+
+
 if __name__ == "__main__":
     unittest.main()

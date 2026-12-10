@@ -171,6 +171,31 @@ def rows(text: str, width: int) -> list[tuple[int, int]]:
     return table
 
 
+def cut(line: str, width: int) -> str:
+    """A line in `width` columns: what is before `ui.CUT` ends in `…` where it has no room, what is behind it is kept."""
+    head, _, tail = line.partition(ui.CUT)
+    room, used, kept = width - cells(tail), 0, ""
+    if cells(head) <= room:
+        return head + tail
+    for piece in PIECE.finditer(head):
+        if (used := used + cells(piece[0])) >= room:
+            break
+        kept += piece[0]
+    return f"{kept}…{RESET}{tail}"
+
+
+@extensible
+def layout(text: str, width: int, mark: str = "") -> list[str]:
+    """Output as rows no wider than `width`: every line wrapped at spaces, or cut where it holds `ui.CUT`.
+
+    Text written with a mark is laid out by whoever owns the mark, in a `@before`; with a mark nobody owns it is laid out as this.
+    """
+    out = []
+    for full in text.split("\n"):
+        out += [cut(full, width)] if ui.CUT in full else [full[a:b] for a, b in rows(full, width) if a < b or not a]  # not the empty row kept for a cursor
+    return out
+
+
 def row_of(table: list[tuple[int, int]], position: int) -> int:
     return max(i for i, (start, _) in enumerate(table) if start <= position)
 
@@ -397,7 +422,7 @@ def draw(box: Box, final: bool = False) -> None:
     if not final:  # above the box: unfinished output, an empty line unless the output ends with one, the notes, the rows of `above`
         waiting = [(1 + cells(line[a:b]), " " + line[a:b] + RESET) for a, b in rows(line, box.width)] if line else []
         state = [(1 + cells(row), " " + row) for row in above(box)]
-        changing = [(1 + cells(CODE.sub("", row)), " " + row) for row in live]
+        changing = [(1 + cells(row), " " + row) for row in (cut(row, box.width) for row in live)]
         noted = [(1 + cells(row), " " + paint("hint", row)) for row in notes()]
         lines = waiting + changing + [(0, "")] * bool(line or live or not spaced or alone) + noted + [(0, "")] * bool(noted) + state + lines
     for row, (start, end) in enumerate(table[box.top : box.top + height], box.top):
@@ -446,13 +471,17 @@ def show(text: str) -> None:
     global line, spaced, stale
     if command := typed.get():
         trace(command)
-    *whole, line = (line + text).split("\n")
     width = max(1, os.get_terminal_size().columns - 2)
+    if (found := ui.MARK.match(text)) and found[1]:  # written with a mark: laid out whole
+        laid = layout(text[found.end() :].removesuffix("\n"), width, found[1])
+    else:
+        *whole, line = (line + text).split("\n")
+        laid = layout("\n".join(whole), width, "") if whole else []
     hide()
-    out = [f" {full[a:b]}".rstrip(" ") for full in whole for a, b in rows(full, width) if a < b or not a]  # not the empty row kept for a cursor
+    out = [f" {row}".rstrip(" ") for row in laid]
     ui.terminal.write("".join(row + CLEAR_RIGHT + "\r\n" for row in out))
     stale = max(0, stale - len(out))
-    spaced = whole[-1] == "" if whole else spaced
+    spaced = laid[-1] == "" if laid else spaced
     draw(boxes[-1]) if boxes else ui.terminal.flush()
 
 
@@ -638,6 +667,7 @@ async def prompt() -> str | None:
 def take_screen(call: Call) -> None:
     if on_terminal() and sys.stdout is ui.terminal:
         sys.stdout = sys.stderr = Screen()
+        ui.marked = True
 
 
 @after("core.ui.clear")

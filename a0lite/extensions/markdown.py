@@ -8,7 +8,7 @@ import re
 from functools import lru_cache
 
 from core import ui
-from core.extensions import extensible
+from core.extensions import Call, before, extensible
 
 from . import input as box
 
@@ -119,3 +119,10 @@ def render(text: str, width: int) -> tuple[str, ...]:
         else:
             out += wrapped(inline(line), width)
     return tuple(out)
+
+
+@before("extensions.input.layout")
+def laid(call: Call) -> None:
+    """Output written with the mark `md` is laid out as markdown."""
+    if call.args[2:] == ("md",):
+        call.result = [*render(*call.args[:2])]

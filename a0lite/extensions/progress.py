@@ -36,6 +36,7 @@ MODES = {  # how much of a tool call is shown, from the least to the most
     "preview": "The row and the first lines of the output",
 }
 PEEK = 5  # lines of a step's output that `preview` shows
+WIDE = 400  # characters of a line that are kept for a row that is cut: more than a window shows
 
 
 steps: list[Step] = []  # the ones that run
@@ -107,18 +108,11 @@ def clock(step: Step) -> str:
     return span(took) if took >= SLOW else ""
 
 
-def fit(text: str, room: int) -> str:
-    """A text in `room` columns: one with no room for all of it ends in `…`."""
-    return text if box.cells(text) <= room else text[: room - 1] + "…"
-
-
 @extensible
-def row(step: Step, width: int) -> str:
-    """A step as one row: its state, its text as `tint` colors it, and at the end of the row its time once that is SLOW."""
+def row(step: Step) -> str:
+    """A step as one row: its state, its text as `tint` colors it, cut where the window ends, and behind it its time once that is SLOW."""
     took = clock(step)
-    room = max(1, width - 2 - (len(took) + 2) * bool(took))
-    text = fit(step.text, room)
-    return f"{mark(step)} {tint(step, text)}" + (" " * (room - box.cells(text) + 2) + ui.paint(took, "muted")) * bool(took)
+    return f"{mark(step)} {tint(step, step.text[:WIDE])}{ui.CUT}" + ("  " + ui.paint(took, "muted")) * bool(took)
 
 
 def place(step: Step) -> tuple[int, int]:
@@ -146,12 +140,12 @@ def dots(shown: list[Step], width: int) -> list[str]:
 
 
 @extensible
-def peek(step: Step, width: int) -> list[str]:
+def peek(step: Step) -> list[str]:
     """The first PEEK lines of a step's output as muted rows under its row: `└` leads the first, `…` the last when more follow."""
     lines = step.output.strip("\n").splitlines()
     leads = ["└", *" " * (PEEK - 2), "…" if len(lines) > PEEK else " "]
     clean = ["".join(char for char in line.expandtabs() if char.isprintable()) for line in lines[:PEEK]]
-    return [ui.paint(lead + fit(line, width - 1), "muted") for lead, line in zip(leads, clean)]
+    return [ui.paint(lead + line[:WIDE], "muted") + ui.CUT for lead, line in zip(leads, clean)]
 
 
 def width() -> int:
@@ -180,7 +174,7 @@ def rows() -> list[str]:
     shown = mode()
     calls = dots(marks + steps * (shown == "compact"), width())
     if shown in ("default", "preview"):
-        calls += [bracket(together[1] + at) + row(step, width()) for at, step in enumerate(steps)]
+        calls += [bracket(together[1] + at) + row(step) for at, step in enumerate(steps)]
     lines = calls + [""] * bool(calls and reply) + render(reply) * bool(reply)
     apart = tail != "blank" and not (calls and tail == "step") and tail != "reply"  # no gap between steps, none in a reply
     return [""] * apart + lines + [""] * bool(lines) + [line(doing or "Working")]
@@ -193,14 +187,19 @@ def update() -> None:
         box.draw(box.boxes[-1])
 
 
-def render(text: str) -> list[str]:
-    """Part of a reply as rows, as it reads behind what is written of the reply."""
+def source(text: str) -> str:
+    """Part of a reply as markdown that reads by itself behind what is written of the reply."""
     apart = tail == "reply" and not fenced and text.startswith("|")  # a table right under a written row of the reply
-    return [""] * apart + [*markdown.render("```\n" * fenced + text, width())]
+    return "\n" * apart + "```\n" * fenced + text
 
 
-def put(lines: list[str], kind: str) -> None:
-    """Write rows that are whole as output; `kind` is what `tail` is after them. A "blank" line ends a reply."""
+def render(text: str) -> list[str]:
+    """Part of a reply as rows for the window as it is now."""
+    return [*markdown.render(source(text), width())]
+
+
+def put(lines: list[str], kind: str, mark: str = "") -> None:
+    """Write lines that are whole as output, laid out as `mark` says; `kind` is what `tail` is after them. A "blank" line ends a reply."""
     global tail
     if marks:  # their row is whole: something follows it
         ended = dots(marks, width())
@@ -209,7 +208,7 @@ def put(lines: list[str], kind: str) -> None:
     apart = tail not in ("blank", "reply") and (kind, tail) != ("step", "step")
     tail = kind
     box.live[:] = rows()  # as it is under the new rows: the output draws it
-    ui.write("\n" * apart + "\n".join(lines + [""] * (kind == "blank")))
+    ui.write("\n" * apart + "\n".join(lines + [""] * (kind == "blank")), mark=mark * bool(lines))
     tail = kind
 
 
@@ -223,8 +222,8 @@ def flow() -> None:
         lines.pop()
     if lines:
         text = "\n".join(lines)
-        rows, reply, fenced = render(text), reply[len(text) + 1 :], inside
-        put(rows, "reply")
+        piece, reply, fenced = source(text), reply[len(text) + 1 :], inside
+        put([piece], "reply", "md")
 
 
 @before("core.ui.write")
@@ -299,9 +298,9 @@ def say(text: str) -> None:
     """A reply of the model is over: write it, or what is not written of the one that arrived."""
     global reply, partial, fenced
     rest = (reply if partial else text).strip()
-    rows = render(rest) if rest else []  # nothing is left of a reply that `flow` wrote to its end
+    piece = [source(rest)] * bool(rest)  # nothing is left of a reply that `flow` wrote to its end
     reply, partial, fenced = "", False, False
-    put(rows, "blank")
+    put(piece, "blank", "md")
 
 
 @extensible
@@ -338,8 +337,8 @@ def finish(step: Step, ok: bool | None) -> None:
     if shown == "compact":
         marks.append(step)
     elif shown != "minimal":
-        under = peek(step, width()) * (shown == "preview")
-        put([bracket(at) + row(step, width()), *(bracket(at, True) + line for line in under)], "step")
+        under = peek(step) * (shown == "preview")
+        put([bracket(at) + row(step), *(bracket(at, True) + line for line in under)], "step")
     together[1] += 1
 
 

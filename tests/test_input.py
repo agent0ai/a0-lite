@@ -130,6 +130,15 @@ class InputTest(unittest.TestCase):
         press(box, "escape")
         self.assertEqual((box.done, box.result), (True, None))
 
+    def test_output_is_laid_out_for_the_window_wrapped_or_cut(self):
+        layout, cut = box_module.layout, box_module.ui.CUT
+        self.assertEqual(layout("aaaa bbbb cc\n\nx", 9), ["aaaa ", "bbbb cc", "", "x"])  # wrapped at spaces
+        self.assertEqual(layout(f"aaaa bbbb cc{cut} 9s\nshort{cut}", 9), ["aaaa …\x1b[0m 9s", "short"])  # cut, what is behind kept
+        self.assertEqual(layout(f"\x1b[2maaaa bbbb\x1b[0m{cut}", 6), ["\x1b[2maaaa …\x1b[0m"])  # color codes take no room
+        self.assertEqual(layout("aaaa bbbb cc", 9, "mine"), ["aaaa ", "bbbb cc"])  # a mark nobody owns
+        extensions.before("input_box.layout")(lambda call: call.args[2] == "mine" and setattr(call, "result", [call.args[0].upper()]))
+        self.assertEqual(layout("aaaa bbbb cc", 9, "mine"), ["AAAA BBBB CC"])  # its owner lays the text out
+
 
 if __name__ == "__main__":
     unittest.main()

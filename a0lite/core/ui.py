@@ -1,10 +1,15 @@
 """User interface: the only way text comes in and goes out. Core is plain stdin/stdout."""
 
+import re
 import sys
 
 from core.extensions import extensible
 
 terminal = sys.stdout  # the real terminal, for what must not be recorded as scrollback: boxes, bars, control codes
+MARK = re.compile(r"\x1b_(\w*)\x1b\\")  # a mark in output: a name in an application command, which a terminal ignores
+CUT = "\x1b_\x1b\\"  # the mark without a name, inside a line: what is before it is cut to the window, what is behind it is kept
+marked = False  # whether whoever takes the output lays it out: marks are written only then
+midline = False  # whether the output ends inside a line
 COLORS = {  # SGR codes by role, shared by all extensions
     "primary": "39",  # main text
     "highlight": "38;2;180;190;254",
@@ -33,9 +38,21 @@ def paint(text: str, color: str, bold: bool = False) -> str:
 
 
 @extensible
-def write(text: str = "", error: bool = False, end: str = "\n") -> None:
-    """Show text to the user; `end=""` continues the line, for text that arrives in pieces."""
-    print(text, end=end, file=sys.stderr if error else sys.stdout, flush=True)
+def write(text: str = "", error: bool = False, end: str = "\n", mark: str = "") -> None:
+    """Show text to the user; `end=""` continues the line, for text that arrives in pieces.
+
+    `mark` names how the whole text is laid out, as `md` for markdown. It goes out in one piece and on lines of its own.
+    Where nobody lays output out, the text is written as it is, without marks.
+    """
+    global midline
+    stream = sys.stderr if error else sys.stdout
+    if not marked:
+        text, mark = MARK.sub("", str(text)), ""
+    if mark and midline:
+        stream.write("\n")
+    stream.write(f"\x1b_{mark}\x1b\\" * bool(mark) + f"{text}{end}")
+    stream.flush()
+    midline = not f"{text}{end}".endswith("\n")
 
 
 @extensible

@@ -127,6 +127,16 @@ class ChatTest(unittest.TestCase):
         with mock.patch.object(sys, "stdout", chat.Recorder(box.Screen(), "out")):
             box.resized()
         self.assertRegex(screen.getvalue(), r"(?s)^\x1b\[2J\x1b\[3J.*question.*answer")
+        recorder = chat.Recorder(box.Screen(), "out")  # what was written with a mark is recorded whole, and laid out for every window
+        with mock.patch.object(box.ui, "marked", True), mock.patch.object(sys, "stdout", recorder):
+            box.ui.write("a **bold** reply of the model\n\n- one", mark="md")
+            box.ui.write(f"a row that is cut{box.ui.CUT} 9s")
+            self.assertEqual([event["text"].count("\n") for event in chat.events[2:]], [3, 1])
+            screen.seek(0), screen.truncate()
+            with mock.patch.object(os, "get_terminal_size", return_value=os.terminal_size((16, 24))):
+                box.resized()
+        rows = [box.CODE.sub("", row).replace("\x1b[K", "").strip() for row in screen.getvalue().split("\r\n")]
+        self.assertEqual(rows[-6:-1], ["a bold reply", "of the model", "", "• one", "a row that… 9s"])
 
         async def drag() -> None:
             for _ in range(3):
