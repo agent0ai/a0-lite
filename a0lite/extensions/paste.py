@@ -1,15 +1,17 @@
 """Pastes: long text and images enter the input as short markers, and reach the model in full.
 
-`[Pasted 12kb]` stands for pasted text, `[Image]` for an image: from the clipboard with Ctrl+V,
-or from the path of an image file pasted or dropped into the terminal. A marker is deleted as one piece.
+`[Pasted 12kb]` stands for pasted text, `[Image]` for an image from the clipboard or an image file
+pasted or dropped into the terminal. A marker is deleted as one piece.
 """
 
 import base64
 import re
 import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
-from core.extensions import Call, after, before
+from core.extensions import Call, after, before, extensible
 
 from . import input as box
 
@@ -19,11 +21,19 @@ IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gi
 CLIPBOARD = [  # commands that write the image in the clipboard to stdout as PNG; the first that does is used
     ["wl-paste", "--type", "image/png"],
     ["xclip", "-selection", "clipboard", "-target", "image/png", "-out"],
-    ["osascript", "-e", "write (the clipboard as «class PNGf») to (open for access POSIX file \"/dev/stdout\" with write permission)"],
 ]
+MAC_CLIPBOARD = """
+on run argv
+    set png to the clipboard as «class PNGf»
+    set output to open for access (POSIX file (item 1 of argv)) with write permission
+    write png to output
+    close access output
+end run
+"""
 pastes: dict[str, str | tuple[str, bytes]] = {}  # marker -> the pasted text, or the media type and bytes of an image
 
 box.KEYS["\x16"] = "paste"  # Ctrl+V
+box.KEYS["\x1b[200~\x1b[201~"] = "paste"  # a terminal paste that carries no text
 
 
 def mark(paste: str | tuple[str, bytes]) -> str:
@@ -41,7 +51,22 @@ def picture(media: str, data: bytes) -> dict:
     return {"type": "image_url", "image_url": {"url": f"data:{media};base64,{base64.b64encode(data).decode()}"}}
 
 
+def _mac_clipboard() -> bytes:
+    # AppleScript cannot open /dev/stdout when it points to a pipe.
+    with tempfile.TemporaryDirectory() as folder:
+        image = Path(folder) / "clipboard.png"
+        subprocess.run(["/usr/bin/osascript", "-e", MAC_CLIPBOARD, str(image)], capture_output=True, check=True, timeout=5)
+        return image.read_bytes()
+
+
+@extensible
 def clipboard_image() -> bytes | None:
+    if sys.platform == "darwin":
+        try:
+            found = _mac_clipboard()
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return found if found.startswith(b"\x89PNG") else None
     for command in CLIPBOARD:
         try:
             found = subprocess.run(command, capture_output=True, timeout=5).stdout
@@ -67,8 +92,8 @@ def collapse(call: Call) -> None:
 
 @box.on("paste")
 def image(target: box.Box, key: str) -> bool:
-    """Ctrl+V takes an image from the clipboard."""
-    if found := clipboard_image():
+    """Take an image from the clipboard in the session input."""
+    if not target.label and (found := clipboard_image()):
         box.insert(target, mark(("image/png", found)))
     return True
 

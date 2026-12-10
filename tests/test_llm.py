@@ -458,10 +458,64 @@ class LlmTest(unittest.TestCase):
         field.cursor = field.text.index("[Image")
         box.press(field, "delete")
         self.assertEqual(field.text, "see  and  now")
-        paste.CLIPBOARD[:] = [["cat", str(other)]]
+        self.enterContext(mock.patch.object(paste.sys, "platform", "linux"))
+        self.enterContext(mock.patch.object(paste, "CLIPBOARD", [["cat", str(other)]]))
         box.press(field, "paste")
         self.assertEqual(field.text, "see  and [Image #2] now")
         self.assertEqual([paste.mark("x" * 3000), paste.mark("y" * 3000)], ["[Pasted 2kb]", "[Pasted 2kb #2]"])
+
+    def test_terminal_paste_uses_clipboard_for_empty_paste_or_ctrl_v(self):
+        import extensions.input as box
+        import extensions.paste as paste
+
+        field = box.Box()
+        png = b"\x89PNG"
+        start, end = b"\x1b[200~", b"\x1b[201~"
+
+        def receive(data):
+            with mock.patch.object(box.os, "read", return_value=data):
+                box.on_input()
+
+        with (
+            mock.patch.object(box, "boxes", [field]),
+            mock.patch.object(box, "draw"),
+            mock.patch.object(box.sys, "stdin", mock.Mock()),
+            mock.patch.object(paste, "clipboard_image", side_effect=[png, png, None]) as clipboard,
+        ):
+            receive(start + b"hello" + end)
+            self.assertEqual(field.text, "hello")
+            receive(start)
+            clipboard.assert_not_called()
+            receive(end)
+            self.assertEqual(field.text, "hello[Image]")
+            receive(b"\x16")
+            self.assertEqual(field.text, "hello[Image][Image]")
+            receive(start + end)
+            self.assertEqual(field.text, "hello[Image][Image]")
+            self.assertEqual(clipboard.call_count, 3)
+
+            clipboard.reset_mock()
+            dialog = box.Box(label="Name")
+            box.boxes.append(dialog)
+            receive(start + end)
+            self.assertEqual(dialog.text, "")
+            clipboard.assert_not_called()
+
+    def test_mac_clipboard_image_uses_a_temporary_file(self):
+        import extensions.paste as paste
+
+        png = b"\x89PNG\r\n\x1a\n"
+
+        def osascript(command, **kwargs):
+            nonlocal image
+            image = Path(command[-1])
+            self.assertEqual(command[0], "/usr/bin/osascript")
+            image.write_bytes(png)
+
+        image = None
+        with mock.patch.object(paste.sys, "platform", "darwin"), mock.patch.object(paste.subprocess, "run", osascript):
+            self.assertEqual(paste.clipboard_image(), png)
+        self.assertFalse(image.parent.exists())
 
     def test_command_sent_to_a_session_runs_there_and_its_output_comes_back(self):
         import extensions.chat as chat
