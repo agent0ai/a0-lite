@@ -16,6 +16,10 @@
 
 # Agent Zero Lite - smaller than Pi, more extensible
 
+<table>
+  <tr>
+    <td valign="top" width="60%">
+
 > **Work in progress.**
 
 The extension system, plugins and code execution of Agent Zero, rebuilt as the smallest agent we can make. Smaller than Pi.
@@ -25,6 +29,11 @@ The extension system, plugins and code execution of Agent Zero, rebuilt as the s
 - **Extensible all the way down.** Every relevant function is an extension point, and extensions extend each other.
 - **Configurable on every level.** Global, per folder, per project. The closest one wins.
 - **Zero telemetry.**
+
+</td>
+    <td valign="middle" align="center" width="40%"><img src="assets/idle-ram.png" alt="Idle RAM: A0 Lite 27 MiB, Codex CLI 120 MiB, Claude Code 143 MiB, Pi Agent 118 MiB" width="100%"></td>
+  </tr>
+</table>
 
 <p align="center">
   <img src="assets/session.png" alt="A0 Lite building and checking a small site in the terminal" width="100%">

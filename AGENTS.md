@@ -128,7 +128,7 @@ Binding for every change. Update this list as the project learns; never weaken i
 | `assets/` | Pictures the README shows |
 | `install.sh` | Installer, also what an update runs |
 | `release.json` | What a release tells installations that look for updates: `notice`, a text shown before updating to it. The release adds `version` and `published`, its date |
-| `.github/workflows/release.yml` | Makes the release `v<version>` from a push to `main` whose version has no tag yet |
+| `.github/workflows/release.yml` | Makes the release `v<version>` from a push to `main` whose version is higher than every release so far |
 | `.github/FUNDING.yml` | The sponsor button on GitHub: the organization `agent0ai` |
 | `LICENSE` | MIT, as Agent Zero's |
 | `CONTRIBUTING.md` | No outside contributions: pull requests only for critical security vulnerabilities |
@@ -174,7 +174,7 @@ A plugin is a folder `plugins/<author>/<repo>/` with a `plugin.json`, `extension
 
 ### Releases and updates
 
-The version is `VERSION` in `a0lite/core/__init__.py`. Pushing a commit to `main` that changes it is the release: `.github/workflows/release.yml` runs the tests, tags the commit `v<version>` and publishes the release with `release.json`, the repository's file with `version` and `published`, the date, added, so one file tells an installation all about a release. The release notes are the commit messages since the release before. An installation asks for `releases/latest/download/release.json`, one request, and updates by running the `install.sh` of that tag, so every release installs itself and an old version never needs to know how. The plugin `a0lite/update` does the asking and offering, see [a0lite/plugins/a0lite/AGENTS.md](a0lite/plugins/a0lite/AGENTS.md). The package for PyPI is built with `uv build`; A0 Lite installed that way is updated by whatever installed it.
+The version is `VERSION` in `a0lite/core/__init__.py`. Pushing a commit to `main` that raises it is the release: a version that is not higher than every tag so far releases nothing, and one that is not three numbers, as `1.2.3`, fails the workflow. Then `.github/workflows/release.yml` runs the tests, tags the commit `v<version>` and publishes the release with `release.json`, the repository's file with `version` and `published`, the date, added, so one file tells an installation all about a release. The release notes are the commit messages since the release before. An installation asks for `releases/latest/download/release.json`, one request, and updates by running the `install.sh` of that tag, so every release installs itself and an old version never needs to know how. The plugin `a0lite/update` does the asking and offering, see [a0lite/plugins/a0lite/AGENTS.md](a0lite/plugins/a0lite/AGENTS.md). The package for PyPI is built with `uv build`; A0 Lite installed that way is updated by whatever installed it.
 
 `A0LITE_HOME` names another folder in place of `~/.a0lite`: an A0 Lite started with it is an instance of its own, with its own config, secrets, chats, trust, sessions and global plugins, and so is everything it starts, as the variable is inherited. It starts with nothing set up.
 

@@ -1,6 +1,7 @@
 name: Release
 
-# A push to main whose version has no tag yet becomes the release v<version>.
+# A push to main whose version is higher than every release so far becomes the release v<version>.
+# A version that is not three numbers, as 1.2.3, fails the run; one that is not higher releases nothing.
 # The version is written in a0lite/core/__init__.py only; release.json of the repository goes out with it, the version and the date added.
 # The notes are the commit messages since the release before.
 
@@ -26,9 +27,12 @@ jobs:
         id: version
         run: |
           version="$(sed -n 's/^VERSION = "\(.*\)".*/\1/p' a0lite/core/__init__.py)"
-          test -n "$version"
+          echo "$version" | grep -Eqx '(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}'
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          git rev-parse -q --verify "refs/tags/v$version" >/dev/null || echo "new=true" >> "$GITHUB_OUTPUT"
+          highest="$(git tag --list 'v[0-9]*' | sort -V | tail -n 1)"
+          if [ "v$version" != "$highest" ] && [ "$(printf '%s\n' "$highest" "v$version" | sort -V | tail -n 1)" = "v$version" ]; then
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: astral-sh/setup-uv@v6
         if: steps.version.outputs.new
       - name: Test
