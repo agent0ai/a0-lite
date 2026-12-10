@@ -35,7 +35,8 @@ if ! command -v uv >/dev/null; then
     PATH="$A0LITE_HOME/bin:$PATH"
 fi
 
-UV_PYTHON_INSTALL_DIR="$A0LITE_HOME/python" UV_PYTHON_PREFERENCE=only-managed uv sync --project "$APP" --frozen --no-dev --no-install-project
+echo "Installing Python environment..."
+OUT="$(UV_PYTHON_INSTALL_DIR="$A0LITE_HOME/python" UV_PYTHON_PREFERENCE=only-managed uv sync --project "$APP" --frozen --no-dev --no-install-project 2>&1)" || { echo "$OUT" >&2; exit 1; }  # what uv says matters when it fails
 
 mkdir -p "$BIN"
 printf '#!/bin/sh\nexec "%s/.venv/bin/python" "%s/a0lite/__main__.py" "$@"\n' "$APP" "$APP" > "$BIN/a0lite"
@@ -44,3 +45,5 @@ chmod +x "$BIN/a0lite"
 
 echo "A0 Lite installed in $A0LITE_HOME"
 case ":$PATH:" in *":$BIN:"*) ;; *) echo "Add '$BIN' to your PATH to use 'a0lite' or call '$BIN/a0lite'." ;; esac
+[ "$(readlink "$BIN/a0" 2>/dev/null)" = a0lite ] && NAME=a0 || NAME=a0lite  # the short name, when it is ours
+echo "Run with command: $NAME"

@@ -38,6 +38,9 @@ curl -LsSf https://a0lite.agent-zero.ai/install.sh | sh
 
 Then run `a0`.
 
+> [!NOTE]
+> Plugins are not mutually compatible between Agent Zero and Agent Zero Lite. They are too different to unify in all areas.
+
 ## A0 Lite and Pi
 
 <table>
