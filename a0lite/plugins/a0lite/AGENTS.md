@@ -102,7 +102,7 @@ The plugins A0 Lite ships with, under the author `a0lite`: features that work li
 ### Update (`update/extensions/update.py`)
 
 - `kind()` says how this A0 Lite was installed, from where it runs: `script` when the installation is `~/.a0lite/app`, as `install.sh` leaves it; `pypi` inside a Python environment (`site-packages`); empty for anything else, a checkout, which git updates and which is never offered an update.
-- `latest()` is the newest release as a dict with `version`, and `notice` when the release has a text for the user. For `script` it is `releases/latest/download/release.json` of the repository (`REPO`), one request; for `pypi` the version PyPI names.
+- `latest()` is the newest release as a dict with `version`, `published`, its date, and `notice` when the release has a text for the user. For `script` it is `releases/latest/download/release.json` of the repository (`REPO`), one request; for `pypi` the version PyPI names.
 - `look()` asks for it and keeps it in `~/.a0lite/update.json` as `release`, with `checked`, the time. The file also holds `skip`, a version the user does not want offered. It is no setting, so it is not in `config.json`.
 - A start (`started`, behind `core.kernel.start`, only where the user can be asked) uses what the last look found and never waits for the network: when that release is newer than `core.VERSION` and not skipped, it is offered, or installed at once in the mode `auto`. Then, when the last look is older than `EVERY` (a day), a thread looks again for the next start; a look that fails says nothing.
 - `mode()` is `update` in the config: `ask` (the default), `auto` or `off`; a checkout is always `off`.

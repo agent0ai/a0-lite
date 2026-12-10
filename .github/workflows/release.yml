@@ -1,7 +1,8 @@
 name: Release
 
 # A push to main whose version has no tag yet becomes the release v<version>.
-# The version is written in a0lite/core/__init__.py only; release.json of the repository goes out with it, the version added.
+# The version is written in a0lite/core/__init__.py only; release.json of the repository goes out with it, the version and the date added.
+# The notes are the commit messages since the release before.
 
 on:
   push:
@@ -43,5 +44,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           mkdir out
-          jq --arg version "$VERSION" '. + {version: $version}' release.json > out/release.json
-          gh release create "v$VERSION" out/release.json --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes
+          jq --arg version "$VERSION" --arg published "$(date -u +%F)" '. + {version: $version, published: $published}' release.json > out/release.json
+          before="$(git describe --tags --abbrev=0 2>/dev/null || true)"
+          git log --format='- %s' ${before:+"$before.."}HEAD > out/notes.md
+          gh release create "v$VERSION" out/release.json --target "$GITHUB_SHA" --title "v$VERSION" --notes-file out/notes.md
