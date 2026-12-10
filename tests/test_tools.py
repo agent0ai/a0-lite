@@ -31,7 +31,7 @@ class Model(BaseHTTPRequestHandler):
             deltas = [{"content": "it said " + last["content"]}]
         elif "tools" in body:
             pieces = ('{"text"', ': "hi"}')
-            deltas = [{"content": "\n\n"}]  # as some models send ahead of a call; it is not a reply
+            deltas = [{"reasoning": "why"}, {"content": "\n\n"}]  # as some models send ahead of a call; neither is a reply
             deltas.append({"tool_calls": [{"index": 0, "id": "c1", "function": {"name": "shout", "arguments": pieces[0]}}]})
             deltas.append({"tool_calls": [{"index": 0, "function": {"arguments": pieces[1]}}]})
         else:
@@ -99,6 +99,7 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result["tool_call_id"], call["tool_calls"][0]["id"])
             self.assertTrue(answer["content"].endswith("HI\n</tool_response>" if model == "plain" else "HI"))
             self.assertEqual(call["content"], "On it." if model == "plain" else "")
+            self.assertEqual(call.get("_extras", {}).get("llm.reasoning"), "why" if model == "native" else None)  # kept to be read
             self.assertEqual((set(doing), bool(doing.clear())), ({"Writing"}, False))  # a call that arrives is written, as a reply is
             turn = "\n".join(text for (text,) in self.written)  # replies and steps as they come, then the line
             self.assertRegex(turn, rf"^\n?(On it\.\n\n)?⬢ hi\n\nit said [^✔]*\n\n✔ Done \d\d:\d\d {model} 0s ↻2$")
@@ -315,11 +316,11 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         agent.messages[:] = [
             {"role": "system", "content": "hidden"},
             {"role": "user", "content": "list"},
-            {"role": "assistant", "content": "", "tool_calls": [call]},
+            {"role": "assistant", "content": "", "tool_calls": [call], "_extras": {"llm.reasoning": "which files?"}},
             {"role": "tool", "tool_call_id": "c1", "content": "a\nb\r\x1b[2J\x9b"},
             {"role": "assistant", "content": "Two files."},
         ]  # control characters are written as text, whatever the model and its tools gave
-        shown = "User\nlist\n\nTool call: terminal\ncommand: ls\ninput: ^C\n\nTool result\na\nb^M^[[2J\\x9b\n\nAssistant\nTwo files."
+        shown = "User\nlist\n\nThinking\nwhich files?\n\nTool call: terminal\ncommand: ls\ninput: ^C\n\nTool result\na\nb^M^[[2J\\x9b\n\nAssistant\nTwo files."
         self.assertEqual(transcript.text(), shown)
         with mock.patch.object(transcript, "viewing", True), mock.patch.object(transcript, "show") as show:
             agent.keep({"role": "user", "content": "more"})  # an open transcript grows by what joins the conversation

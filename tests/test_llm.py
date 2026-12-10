@@ -87,7 +87,7 @@ class Codex(BaseHTTPRequestHandler):
             return self.answer({}, 401)
         Codex.asked.append(json.loads(text))
         call = {"type": "function_call", "call_id": "c1", "name": "terminal", "arguments": "{}"}
-        events = [{"item": {"type": "reasoning", "id": "r1", "encrypted_content": "x"}}, {"item": call}]
+        events = [{"item": {"type": "reasoning", "id": "r1", "encrypted_content": "x", "summary": [{"type": "summary_text", "text": "hm"}]}}, {"item": call}]
         if len(Codex.asked) > 1:
             events = [{"type": "response.output_text.delta", "delta": part} for part in ("\nhe", "llo")]
         usage = {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}
@@ -264,16 +264,17 @@ class LlmTest(unittest.TestCase):
         messages = [{"role": "system", "content": "be brief"}, {"role": "user", "content": "hi"}]
         messages.append(asyncio.run(self.llm.complete(messages, tools=tools)))
         call = {"id": "c1", "type": "function", "function": {"name": "terminal", "arguments": "{}"}}
-        thought = {"codex.reasoning": [{"type": "reasoning", "id": "r1", "encrypted_content": "x"}]}  # kept with the reply, so with the chat
+        thought = {"codex.reasoning": [{"type": "reasoning", "id": "r1", "encrypted_content": "x", "summary": [{"type": "summary_text", "text": "hm"}]}], "llm.reasoning": "hm"}  # kept with the reply, so with the chat: the summary to read too
         self.assertEqual(messages[-1], {"role": "assistant", "content": "", "tool_calls": [call], "_extras": thought})
         messages.append({"role": "tool", "tool_call_id": "c1", "content": "done"})
         reply = asyncio.run(self.llm.complete(messages, lambda text: None, tools))
         self.assertEqual((reply, self.llm.usage["total_tokens"]), ({"role": "assistant", "content": "hello"}, 7))
         first, second = Codex.asked
         self.assertEqual((first["instructions"], first["store"], first["tools"][0]["name"]), ("be brief", False, "terminal"))
+        self.assertEqual(first["reasoning"], {"summary": "auto"})
         self.assertEqual(first["input"], [{"role": "user", "content": [{"type": "input_text", "text": "hi"}]}])
         self.assertEqual(second["input"][1:], [
-            {"type": "reasoning", "id": "r1", "encrypted_content": "x"},
+            {"type": "reasoning", "id": "r1", "encrypted_content": "x", "summary": [{"type": "summary_text", "text": "hm"}]},
             {"type": "function_call", "call_id": "c1", "name": "terminal", "arguments": "{}"},
             {"type": "function_call_output", "call_id": "c1", "output": "done"},
         ])
@@ -298,7 +299,7 @@ class LlmTest(unittest.TestCase):
         messages.append(asyncio.run(self.llm.complete(messages, tools=tools)))
         call = {"id": "t1", "type": "function", "function": {"name": "terminal", "arguments": '{"command": "ls"}'}}
         came = [{"type": "thinking", "thinking": "hm", "signature": "s"}, {"type": "tool_use", "id": "t1", "name": "terminal", "input": {"command": "ls"}}]
-        self.assertEqual(messages[-1], {"role": "assistant", "content": "", "tool_calls": [call], "_extras": {"anthropic.content": came}})
+        self.assertEqual(messages[-1], {"role": "assistant", "content": "", "tool_calls": [call], "_extras": {"anthropic.content": came, "llm.reasoning": "hm"}})
         picture = {"type": "image_url", "image_url": {"url": "data:image/png;base64,eA=="}}
         messages += [{"role": "tool", "tool_call_id": "t1", "content": "done"}, {"role": "user", "content": [picture]}]
         reply = asyncio.run(self.llm.complete(messages, lambda text: None, tools))
@@ -314,7 +315,7 @@ class LlmTest(unittest.TestCase):
         self.assertEqual(second["messages"][1:], [{"role": "assistant", "content": came}, {"role": "user", "content": [result, image]}])
         messages[0]["content"] = "edited"  # as a compaction does: the thinking is refused, and the conversation goes on without it
         self.assertEqual(asyncio.run(self.llm.complete(messages, lambda text: None, tools))["content"], "hello")
-        self.assertEqual((len(Claude.asked), messages[2]["_extras"], Claude.asked[-1]["messages"][1]["content"]), (4, {}, came[1:]))
+        self.assertEqual((len(Claude.asked), messages[2]["_extras"], Claude.asked[-1]["messages"][1]["content"]), (4, {"llm.reasoning": "hm"}, came[1:]))  # what was read of it stays
 
     def test_gemini_takes_its_key_in_its_own_header_and_gets_what_it_signed_back(self):
         import plugins.a0lite.gemini.extensions.gemini as gemini

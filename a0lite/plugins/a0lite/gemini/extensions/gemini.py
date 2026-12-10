@@ -87,7 +87,7 @@ async def generate(provider: llm.Provider, model: str, messages: list[dict], on_
         functions = [tool["function"] for tool in tools]
         declared = [{"name": f["name"], "description": f.get("description", ""), "parametersJsonSchema": f["parameters"]} for f in functions]
         asked["tools"] = [{"functionDeclarations": declared}]
-    reply, parts = {"role": "assistant", "content": ""}, []
+    reply, parts, thoughts = {"role": "assistant", "content": ""}, [], ""
     async for event in llm.events(provider, f"/models/{model}:streamGenerateContent?alt=sse", {**asked, **provider.body}):
         if error := event.get("error"):
             kind = llm.Unavailable if llm.passing(error.get("code")) else RuntimeError
@@ -101,6 +101,7 @@ async def generate(provider: llm.Provider, model: str, messages: list[dict], on_
         for candidate in event.get("candidates", []):
             for piece in (candidate.get("content") or {}).get("parts", []):
                 text = "" if piece.get("thought") else piece.get("text", "")
+                thoughts += piece.get("text", "") * bool(piece.get("thought"))
                 if text := text if reply["content"] else text.lstrip():  # a reply does not start with white space
                     reply["content"] += text
                     on_text(text)
@@ -110,11 +111,11 @@ async def generate(provider: llm.Provider, model: str, messages: list[dict], on_
                     calls.append({"id": call.get("id") or f"call_{len(calls) + 1}", "type": "function", "function": function})
                 if parts and piece.keys() == parts[-1].keys() == {"text"}:  # text that goes on
                     parts[-1]["text"] += piece["text"]
-                else:
+                elif not piece.get("thought"):  # a thought is read, not sent back
                     parts.append(piece)
     if any("thoughtSignature" in piece for piece in parts):
         reply["_extras"] = {KEPT: parts}
-    return reply
+    return llm.thought(reply, thoughts)
 
 
 llm.APIS["gemini"] = generate

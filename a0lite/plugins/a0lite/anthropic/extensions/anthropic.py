@@ -124,7 +124,7 @@ async def ask(provider: llm.Provider, model: str, messages: list[dict], on_text,
         sent = counted["input_tokens"] + read + (counted.get("cache_creation_input_tokens") or 0)
         tokens = {"prompt_tokens": sent, "completion_tokens": counted["output_tokens"], "total_tokens": sent + counted["output_tokens"]}
         llm.usage.update(tokens, prompt_tokens_details={"cached_tokens": read})
-    return reply
+    return llm.thought(reply, "\n\n".join(found.get("thinking", "") for found in blocks))
 
 
 async def claude(provider: llm.Provider, model: str, messages: list[dict], on_text, tools) -> dict:

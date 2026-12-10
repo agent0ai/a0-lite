@@ -164,6 +164,7 @@ async def responses(provider: llm.Provider, model: str, messages: list[dict], on
     if tools:
         asked["tools"] = [{"type": "function", **tool["function"]} for tool in tools]
     body = {**asked, "include": ["reasoning.encrypted_content"], **provider.body}
+    body["reasoning"] = {"summary": "auto", **body.get("reasoning", {})}  # the reasoning itself stays with the provider
     reply, reasoning = {"role": "assistant", "content": ""}, []
     async for event in llm.events(provider, "/responses", body):
         kind, item, response = event.get("type"), event.get("item") or {}, event.get("response") or {}
@@ -186,7 +187,7 @@ async def responses(provider: llm.Provider, model: str, messages: list[dict], on
             llm.usage["prompt_tokens_details"] = counted.get("input_tokens_details")
     if reasoning and "tool_calls" in reply:
         reply["_extras"] = {"codex.reasoning": reasoning}
-    return reply
+    return llm.thought(reply, "\n\n".join(piece.get("text", "") for item in reasoning for piece in item.get("summary") or []))
 
 
 llm.APIS["codex"] = responses

@@ -138,12 +138,19 @@ def plain(messages: list[dict]) -> list[dict]:
     return [{key: value for key, value in message.items() if key != "_extras"} for message in messages]
 
 
+def thought(reply: dict, text: str) -> dict:
+    """The reply with what the model let read of its reasoning, in `_extras["llm.reasoning"]`: for who reads the conversation."""
+    if text.strip():
+        reply.setdefault("_extras", {})["llm.reasoning"] = text.strip()
+    return reply
+
+
 async def chat_completions(provider: Provider, model: str, messages: list[dict], on_text, tools) -> dict:
     """`POST /chat/completions`, streamed."""
     usage.clear()
     counted = {"stream": True, "stream_options": {"include_usage": True}}
     body = {"model": model, "messages": plain(messages), **counted, **({"tools": tools} if tools else {}), **provider.body}
-    reply = {"role": "assistant", "content": ""}
+    reply, reasoning = {"role": "assistant", "content": ""}, ""
     async for event in events(provider, "/chat/completions", body):
         if error := event.get("error"):
             kind = Unavailable if isinstance(error, dict) and passing(error.get("code")) else RuntimeError
@@ -152,6 +159,7 @@ async def chat_completions(provider: Provider, model: str, messages: list[dict],
         for choice in event.get("choices", []):
             delta = choice.get("delta") or {}
             text = delta.get("content") or ""
+            reasoning += next((piece for piece in map(delta.get, ("reasoning_content", "reasoning")) if isinstance(piece, str)), "")
             if text := text if reply["content"] else text.lstrip():  # a reply does not start with white space
                 reply["content"] += text
                 on_text(text)
@@ -165,7 +173,7 @@ async def chat_completions(provider: Provider, model: str, messages: list[dict],
                 call["id"] = piece.get("id") or call["id"] or f"call_{len(calls)}"
                 call["function"]["name"] += function.get("name") or ""
                 call["function"]["arguments"] += function.get("arguments") or ""
-    return reply
+    return thought(reply, reasoning)
 
 
 @extensible

@@ -50,11 +50,11 @@ Then run `a0`.
     <td valign="top"><h3>4 tools</h3><p>Read, bash, edit, write.</p></td>
   </tr>
   <tr>
-    <td valign="top"><h3>Every relevant function extensible</h3><p>158 functions that a few lines of Python can wrap, replace or run before and after, in the kernel, the extensions and every plugin.</p></td>
+    <td valign="top"><h3>Every relevant function extensible</h3><p>164 functions that a few lines of Python can wrap, replace or run before and after, in the kernel, the extensions and every plugin.</p></td>
     <td valign="top"><h3>Hooks</h3><p>TypeScript extensions listen to a fixed list of 22 lifecycle events.</p></td>
   </tr>
   <tr>
-    <td valign="top"><h3>5.8k lines of Python</h3><p>Runtime: 157 MB of Python and uv.</p><p><sub>The project's own code only, without dependencies and tests.</sub></p></td>
+    <td valign="top"><h3>6k lines of Python</h3><p>Runtime: 157 MB of Python and uv.</p><p><sub>The project's own code only, without dependencies and tests.</sub></p></td>
     <td valign="top"><h3>133k lines of TypeScript</h3><p>Runtime: 275 MB of Node.js and npm packages.</p><p><sub>The project's own code only, without dependencies and tests.</sub></p></td>
   </tr>
   <tr>
@@ -66,11 +66,7 @@ Then run `a0`.
     <td valign="top"><h3>1,557 tokens</h3><p>Sent before your first word (system prompt, tools, skills...).</p></td>
   </tr>
   <tr>
-    <td valign="top"><h3>40% lighter on tokens</h3><p>The same tasks on the same models: bug fixes, features, scripts, repo chores.</p></td>
-    <td valign="top"><h3>1.7× the tokens</h3><p>For the same work.</p></td>
-  </tr>
-  <tr>
-    <td valign="top"><h3>12% faster, 11% cheaper</h3><p>Per task, on average.</p></td>
+    <td valign="top"><h3>Up to 20% cheaper</h3><p>On longer tasks; 11% on average across all tasks. Up to 40% fewer tokens, mostly cached context.</p></td>
     <td valign="top"><h3>The baseline</h3><p>Pi 1.4.0.</p></td>
   </tr>
   <tr>
@@ -91,7 +87,7 @@ Then run `a0`.
   </tr>
 </table>
 
-Estimates from our own benchmark: averages over 211 runs of each agent on the same 29 short tasks, with DeepSeek V4.1 Flash, GPT-6 Luna, Claude Haiku 5.5, Claude Sonnet 5.5 and GLM 5.3 Flash. The token saving differs by model, from none on GLM to half on GPT-6 Luna. Tokens before the first word and the landing pages: `deepseek-v4-1-flash-1017`.
+Estimates from our own benchmark: averages over 211 runs of each agent on the same 29 short tasks (bug fixes, features, scripts, repo chores), with DeepSeek V4.1 Flash, GPT-6 Luna, Claude Haiku 5.5, Claude Sonnet 5.5 and GLM 5.3 Flash. The token saving differs by model, from none on GLM to half on GPT-6 Luna. Tokens before the first word and the landing pages: `deepseek-v4-1-flash-1017`.
 
 ---
 

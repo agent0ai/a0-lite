@@ -20,19 +20,21 @@ def part(title: str, body: str, color: str, stamp: str = "") -> str:
 
 
 def parts(message: dict) -> list[str]:
-    """A message as the parts it is shown in: what was said, then every tool call. The first has the time the message was kept."""
+    """A message as the parts it is shown in: what the model thought, what was said, then every tool call. The first has the time the message was kept."""
     kept = message.get("_extras", {}).get("transcript.time")
     stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(kept)) if kept else ""
     body = message.get("content") or ""
     if isinstance(body, list):  # parts: the texts, and a mark for anything else
         body = "\n".join(piece.get("text") or f"[{piece.get('type')}]" for piece in body)
     found = []
+    if thought := message.get("_extras", {}).get("llm.reasoning"):
+        found.append(part("Thinking", thought, "muted", stamp))
     if message["role"] == "user":
         found.append(part("User", body, "primary", stamp))
     elif message["role"] == "tool":
         found.append(part("Tool result", body, "muted", stamp))
     elif message["role"] == "assistant" and body.strip():
-        found.append(part("Assistant", body, "highlight", stamp))
+        found.append(part("Assistant", body, "highlight", stamp * (not found)))
     for call in message.get("tool_calls", []):
         try:
             given = "\n".join(f"{name}: {value}" for name, value in json.loads(call["function"]["arguments"]).items())
