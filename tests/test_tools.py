@@ -190,7 +190,7 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((started, shown()), (("[Running in the background. A message comes when it ends.]", None), "❯ 1"))
             await asyncio.sleep(0.6)
             self.assertEqual(await background.ended(), ["[system] Background session 5 has finished\ndone\n[exit code 1]"])
-            self.assertIn("[system] Background session 5 has finished", wrote.call_args.args[0])  # on screen the first line only
+            wrote.assert_not_called()  # during a turn the screen stays quiet
             self.assertEqual((await background.ended(), shown()), ([], ""))  # told once
             await run(command="sleep 0.5; echo read", session=6, background=True)
             self.assertEqual(await run(session=6), ("read", True))  # a call that waited for it got the output: no message
@@ -200,6 +200,7 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
                 background.waited(None)  # as behind a turn that leaves it running
                 await background.watch
                 self.assertEqual(answered.call_args.args[0], "[system] Background session 7 has finished\nbye")
+                self.assertIn("[system] Background session 7 has finished", wrote.call_args.args[0])  # between turns the first line says why the agent goes on
 
     async def test_messages_entered_during_an_answer_wait_or_queue_and_move_by_key(self):
         import extensions.input as box

@@ -311,8 +311,8 @@ text = await run(Box(label="Chat name"))
 
 ### Background terminals (`background.py`)
 
-- `ended()` looks at every session whose `Shell.background` is set: for one whose command ended, or whose shell exited, it returns a message for the agent, `[system] Background session <n> has finished` followed by the output and the note a call would have returned (`terminal.follow`), and writes the first line on screen in `muted`. The agent gets it as a user message; the `[system]` prefix says it is not the user's. A session is told once.
-- During a turn the messages join it behind a step (`@after` of `agent.more`), like what the user sends meanwhile. Between turns `wake` does it: a task that runs while background sessions run, started behind a turn that leaves any (`@after` of `agent.turn`), looks twice a second and has the messages answered with `kernel.answer`, several as one.
+- `ended()` looks at every session whose `Shell.background` is set: for one whose command ended, or whose shell exited, it returns a message for the agent, `[system] Background session <n> has finished` followed by the output and the note a call would have returned (`terminal.follow`). The agent gets it as a user message; the `[system]` prefix says it is not the user's. A session is told once.
+- During a turn the messages join it behind a step (`@after` of `agent.more`), like what the user sends meanwhile. Between turns `wake` does it: a task that runs while background sessions run, started behind a turn that leaves any (`@after` of `agent.turn`), looks twice a second, writes the first line of each message on screen in `muted`, so the user sees why the agent goes on, and has the messages answered with `kernel.answer`, several as one. During a turn nothing is written.
 - The status item `terminals` is `❯ <n>`, the number of sessions in which a command runs, background or not; it is empty, and so not drawn, when none does.
 
 ### Wait (`wait.py`)

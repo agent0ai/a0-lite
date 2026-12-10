@@ -15,7 +15,7 @@ watch: asyncio.Task | None = None  # set while background sessions are waited fo
 
 async def ended() -> list[str]:
     """A message for the agent from every background session that ended: that it did, and its output as a call would
-    have returned it. On screen it is the first line only."""
+    have returned it."""
     texts = []
     for number, shell in list(terminal.shells.items()):
         shell.absorb()
@@ -23,9 +23,7 @@ async def ended() -> list[str]:
             async with shell.turn:
                 if shell.background:  # not handed over by a call meanwhile
                     shell.background = False
-                    said = f"[system] Background session {number} has finished"
-                    ui.write(ui.paint(said, "muted"))
-                    texts.append(f"{said}\n{(await terminal.follow(shell, 'run')).text}")
+                    texts.append(f"[system] Background session {number} has finished\n{(await terminal.follow(shell, 'run')).text}")
     return texts
 
 
@@ -36,11 +34,13 @@ async def join(call: Call) -> None:
 
 
 async def wake() -> None:
-    """Between turns: when a background session ends, the agent is told and goes on."""
+    """Between turns: when a background session ends, the agent is told and goes on; the screen says why, the first line."""
     global watch
     while any(shell.background for shell in terminal.shells.values()):
         await asyncio.sleep(0.5)
         if not kernel.busy() and (texts := await ended()):
+            for text in texts:
+                ui.write(ui.paint(text.partition("\n")[0], "muted"))
             box.refresh()
             await kernel.answer("\n\n".join(texts))
     watch = None
