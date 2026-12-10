@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/banner.svg" alt="Agent Zero" width="100%">
+  <img src="assets/banner.svg" alt="Agent Zero Lite" width="100%">
 </p>
 
 <p align="center">
