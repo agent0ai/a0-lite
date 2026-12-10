@@ -104,6 +104,8 @@ async def ask(provider: llm.Provider, model: str, messages: list[dict], on_text,
         if kind == "content_block_start":
             blocks.append(event["content_block"] | ({"input": ""} if event["content_block"]["type"] == "tool_use" else {}))
         if kind == "content_block_delta":
+            if "partial_json" in delta:
+                llm.calling()
             for key in PIECES.keys() & delta.keys():
                 blocks[-1][PIECES[key]] = blocks[-1].get(PIECES[key], "") + delta[key]
             text = delta.get("text", "")

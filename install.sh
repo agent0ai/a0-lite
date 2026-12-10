@@ -13,7 +13,7 @@ SOURCE="$(cd "$(dirname "$0")" && pwd)"
 NEW="$APP.new"  # the copy is made beside the installation and takes its place when it is whole
 rm -rf "$NEW" && mkdir -p "$NEW"
 if [ "${0##*/}" = install.sh ] && [ -f "$SOURCE/a0lite/core/kernel.py" ]; then
-    tar -C "$SOURCE" --exclude=./.git --exclude=./.venv --exclude=./.env --exclude=./tmp --exclude=__pycache__ -cf - . | tar -C "$NEW" -xf -
+    tar -C "$SOURCE" --exclude=./.git --exclude=./.venv --exclude=./.env --exclude=./tmp --exclude=./build --exclude=./dist --exclude=__pycache__ -cf - . | tar -C "$NEW" -xf -
 else
     [ -n "${A0LITE_VERSION:-}" ] || A0LITE_VERSION="$(curl -LsSf "$REPO/releases/latest/download/release.json" | sed -n 's/.*"version": *"\([^"]*\)".*/\1/p')"
     curl -LsSf "$REPO/archive/refs/tags/v$A0LITE_VERSION.tar.gz" | tar -xzf - --strip-components=1 -C "$NEW" || { echo "Could not download A0 Lite from $REPO" >&2; exit 1; }

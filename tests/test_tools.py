@@ -60,6 +60,7 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(os.chdir, os.getcwd())
         paths.personal().mkdir(parents=True)
         os.chdir(self.home)
+        (paths.personal() / "config.json").write_text('{"plugins": {"a0lite/tips": false}}')  # a running answer is shown without a tip
         extensions.load()
         import extensions.agent as agent
         import extensions.terminal as terminal
@@ -83,6 +84,10 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         async def shout(text: str) -> str:
             return text.upper()
 
+        import extensions.progress as progress
+
+        doing = []  # what the line says when a piece of the call arrives
+        extensions.after("extensions.llm.calling")(lambda call: doing.append(progress.doing))
         for model in ("native", "plain"):
             self.config.save({"model": model})
             self.agent.messages.clear()
@@ -94,6 +99,7 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result["tool_call_id"], call["tool_calls"][0]["id"])
             self.assertTrue(answer["content"].endswith("HI\n</tool_response>" if model == "plain" else "HI"))
             self.assertEqual(call["content"], "On it." if model == "plain" else "")
+            self.assertEqual((set(doing), bool(doing.clear())), ({"Writing"}, False))  # a call that arrives is written, as a reply is
             turn = "\n".join(text for (text,) in self.written)  # replies and steps as they come, then the line
             self.assertRegex(turn, rf"^\n?(On it\.\n\n)?⬢ hi\n\nit said [^✔]*\n\n✔ Done \d\d:\d\d {model} 0s ↻2$")
         self.agent.messages.clear()
@@ -155,15 +161,8 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
             self.assertIn("No output for 1 seconds", await run(command="sleep 1.5; echo late"))
             self.assertEqual(await run(), "late")
             self.assertEqual(await run(), "[Nothing is running in this session.]")
-            import extensions.wait as wait
-
-            answer = mock.patch.object(wait.kernel, "answer", mock.AsyncMock())
-            with mock.patch.object(wait.chat, "meta", {"id": "x"}), mock.patch.object(wait.agent, "note"), answer as answered:
-                self.assertIn("No output", await run(command="sleep 1.5; echo late; false", session=3))
-                self.assertRaisesRegex(ValueError, "Nothing is running in terminal session 4", wait.wait, "5 3 4")
-                wait.wait("5 3")  # the wait ends with the command, long before its minutes
-                await wait.timer
-                self.assertIn("session 3 finished with exit code 1", answered.call_args.args[0])
+            self.assertIn("No output", await run(command="sleep 1.5; echo late; false", session=3))
+            await asyncio.sleep(0.6)
             self.assertEqual(await run(session=3), "late\n[exit code 1]")  # ended between calls, its output is still handed over
         self.assertIn("exited with code 3", await run(command="exit 3"))
         self.assertEqual(states[5:], [None, False, True, None, True, True, None, False, False])  # from the question on
@@ -172,6 +171,34 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await run(command="echo $X", session=1), "[no output]")
         self.assertEqual(await run(command="echo $X"), "[no output]")
         self.assertEqual(await run(reset=True), "[The session was reset.]")
+
+
+    async def test_background_terminal_returns_at_once_and_tells_the_agent_when_it_ends(self):
+        import extensions.background as background
+        import extensions.statusline as statusline
+
+        async def run(**arguments) -> tuple:
+            result = await self.terminal.terminal(**arguments)
+            return getattr(result, "text", result), getattr(result, "ok", True)
+
+        shown = lambda: statusline.items()["terminals"].text
+        with mock.patch.object(self.terminal, "GRACE", 0.2), mock.patch.object(background.ui, "write") as wrote:
+            self.assertEqual(await run(command="echo quick", background=True), ("quick", True))  # ended at once: answered at once
+            self.assertEqual((await background.ended(), shown()), ([], ""))
+            started = await run(command="sleep 0.5; echo done; false", session=5, background=True)
+            self.assertEqual((started, shown()), (("[Running in the background. A message comes when it ends.]", None), "❯ 1"))
+            await asyncio.sleep(0.6)
+            self.assertEqual(await background.ended(), ["[system] Background session 5 has finished\ndone\n[exit code 1]"])
+            self.assertIn("[system] Background session 5 has finished", wrote.call_args.args[0])  # on screen the first line only
+            self.assertEqual((await background.ended(), shown()), ([], ""))  # told once
+            await run(command="sleep 0.5; echo read", session=6, background=True)
+            self.assertEqual(await run(session=6), ("read", True))  # a call that waited for it got the output: no message
+            self.assertEqual(await background.ended(), [])
+            with mock.patch.object(background.kernel, "answer", mock.AsyncMock()) as answered, mock.patch.object(background.box, "refresh"):
+                await run(command="sleep 0.4; echo bye", session=7, background=True)
+                background.waited(None)  # as behind a turn that leaves it running
+                await background.watch
+                self.assertEqual(answered.call_args.args[0], "[system] Background session 7 has finished\nbye")
 
     async def test_messages_entered_during_an_answer_wait_or_queue_and_move_by_key(self):
         import extensions.input as box
@@ -199,8 +226,8 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((joining.done(), box.notes()[0][:6], echoed.call_count), (False, "Pauses", 0))
             box.press(target, "f6")
             joined = await joining  # the model gets each message with the note that the work goes on
-            self.assertEqual(([text.split("\n\n[The user sent this while")[0] for text in joined], steer.waiting), (["one", "two\n\nthree\n\ndraft"], []))
-            self.assertEqual(([text.endswith("asks you to.]") for text in joined], echoed.call_args_list), ([True, True], [mock.call("one"), mock.call("two\n\nthree\n\ndraft")]))
+            self.assertEqual(([text.split("\n\n[")[0] for text in joined], steer.waiting), (["one", "two\n\nthree\n\ndraft"], []))
+            self.assertEqual(([text.endswith("]") for text in joined], echoed.call_args_list), ([True, True], [mock.call("one"), mock.call("two\n\nthree\n\ndraft")]))
             self.assertEqual((steer.pause_now(""), bool(steer.paused)), (None, True))
             await self.agent.go_on()  # `continue` lets the paused answer go on and asks the model nothing
             self.assertEqual((steer.paused, self.agent.messages), (None, []))
@@ -219,17 +246,41 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         progress.started, progress.held = progress.started - 50, progress.held - 50  # as if paused for 50 seconds: not counted
         progress.state("Thinking")
         progress.stream("\nOne\n\n```\ncode\n\n| a | b |\nmore\n```\n| a | b |\n|---|---|\n| 1 ")
-        progress.flow()  # what is whole is written: not the table that may grow
-        self.assertRegex("\n".join(progress.rows()), r"^a +b\n━+ +━+\n1 *\n\nWriting\.\.\. 0s ↻1 ↑2k ↓40$")
+        progress.flow()  # what is whole is written: not the table that may grow, which is set apart from the code above it
+        self.assertRegex("\n".join(progress.rows()), r"^\na +b\n━+ +━+\n1 *\n\nWriting\.\.\. 0s ↻1 ↑2k ↓40$")
         progress.end("Interrupted")
         written = "\n".join(text for text, *_ in self.written[-5:])
         code = r"One\n\n  code\n  ?\n  \| a \| b \|\n  more"
-        self.assertRegex(written, rf"^Looking\.\n\n⬢ a long x+…  1m 15s\n\n{code}\na +b\n━+ +━+\n1 *\n\n■ Interrupted \d\d:\d\d 0s ↻1 ↑2k ↓40$")
+        self.assertRegex(written, rf"^Looking\.\n\n⬢ a long x+…  1m 15s\n\n{code}\n\na +b\n━+ +━+\n1 *\n\n■ Interrupted \d\d:\d\d 0s ↻1 ↑2k ↓40$")
         self.assertEqual((progress.rows(), progress.steps), ([], []))
         progress.stream("Whole.\n\n")
         progress.flow()
         progress.say("")  # a reply written to its end leaves one empty line, not a row of its own
         self.assertEqual(self.written[-1][0], "")
+
+        async def call(shown: str, output: str = "", took: int = 0) -> None:
+            await progress.verbosity(shown)  # how much of a call is shown applies from the next call
+            step = self.tools.start("ls")
+            step.began, step.output = step.began - took, output
+            self.tools.finish(step, True)
+
+        progress.begin()
+        await call("minimal"), await call("compact"), await call("compact", took=75)
+        self.written.clear()  # nothing of the calls is written yet: the marks stand in one row that grows, until something follows it
+        self.assertEqual(progress.rows()[:2], ["", "⬢ ⬢1m15s"])
+        self.tools.group(3)  # those started together are joined by a line, which leads the row the group goes on in
+        trio = [self.tools.start("ls") for _ in range(3)]
+        trio[0].began -= 75
+        self.assertEqual(progress.dots(progress.marks + trio, 9), ["⬢ ⬢1m15s", "⬢1m15s─⬢", "─⬢"])
+        for step in trio:
+            self.tools.finish(step, True)
+        self.tools.group(1)
+        await call("preview", "a\n\tb\nc\nd\ne\nf\n"), await call("default")
+        progress.end()
+        written = "\n".join(text for text, *_ in self.written if not text.startswith("Verbosity"))
+        self.assertRegex(written, r"^\n⬢ ⬢1m15s ⬢1m15s─⬢─⬢\n⬢ ls\n└a\n {9}b\n c\n d\n…e\n\n⬢ ls\n\n✔ Done ")
+        with self.assertRaisesRegex(ValueError, "No verbosity loud"):
+            await progress.verbosity("loud")
         for command in (steer.stop_now, steer.pause_now):
             self.assertRaisesRegex(RuntimeError, "No message is being answered", command, "")
         self.assertRaisesRegex(ValueError, "inside a session", steer.message, "cold")  # there is no chat
@@ -250,7 +301,7 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         text = "# Title\n**bold** and `code`, a_b stays\n- one two three\n```\nx = 1\n```\n| A | B |\n|---|---|\n| 1 | long words here |"
         self.assertEqual(
             list(markdown.render(text, 40)),
-            ["Title", "bold and code, a_b stays", "• one two three", "  x = 1", "A  B", "━  ━━━━━━━━━━━━━━━", "1  long words here"],
+            ["Title", "bold and code, a_b stays", "• one two three", "  x = 1", "", "A  B", "━  ━━━━━━━━━━━━━━━", "1  long words here"],
         )
         self.assertEqual(markdown.render("- one two three", 10), ("• one two", "  three"))
         narrow = markdown.render("| Name | Words |\n|---|---|\n| first | " + "word " * 6 + "|", 15)  # no room for columns

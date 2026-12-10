@@ -9,6 +9,6 @@ Go on working toward this goal. It is the user's objective: keep all of it, and 
 - When every part of the goal is done and you have checked it against the real state, run `$A0LITE goal finish` and report.
 - If the goal cannot be reached, after you have tried other ways, run `$A0LITE goal fail` and say why.
 - If you need a decision, or something only the user can give, run `$A0LITE goal pause` and ask for it.
-- If you are only waiting for something that runs, run `$A0LITE wait <minutes>` and end your turn: you are asked again then, or sooner with `$A0LITE wait <minutes> <terminal session>` when the command in that other session ended.
+- If you are only waiting for something that runs, run `$A0LITE wait <minutes>` and end your turn: you are asked again then.
 
 Until one of these, you are asked again after every turn. A turn without a tool call counts as no progress.

@@ -92,6 +92,28 @@ class ChatTest(unittest.TestCase):
         self.assertEqual([event["text"] for event in chat.events], ["one\n", "two\n"])
         self.assertEqual(stream.write.call_count, 3)
 
+    def test_a_command_is_echoed_when_it_first_shows_something(self):
+        import contextvars
+
+        import extensions.input as box
+
+        chat = self.chat
+        chat.new()
+        screen = self.enterContext(mock.patch.object(box.ui, "terminal", io.StringIO()))
+        self.enterContext(mock.patch.object(os, "get_terminal_size", return_value=os.terminal_size((80, 24))))
+        recorder = chat.Recorder(box.Screen(), "out")
+        box.typed.set("/help")
+        contextvars.Context().run(recorder.write, "of another task\n")  # as a turn that writes meanwhile: not the command's
+        self.assertNotIn("/help", screen.getvalue())
+        recorder.write("its output\n")
+        recorder.write("more\n")
+        self.assertEqual(screen.getvalue().count("/help"), 1)
+        self.assertLess(screen.getvalue().index("/help"), screen.getvalue().index("its output"))
+        self.assertEqual([event["text"] for event in chat.events], ["of another task\n", "/help", "its output\n", "more\n"])
+        box.typed.set("/model")  # a dialog that was left shows nothing, and a command that echoes its call says it itself
+        box.echo("/model gpt")
+        self.assertEqual((box.typed.get(), screen.getvalue().count("/model")), ("", 1))
+
 
 class LauncherTest(unittest.TestCase):
     def test_shortest_name_that_leads_to_this_installation(self):

@@ -106,6 +106,11 @@ def stream(text: str) -> None:
     ui.write(text, end="")
 
 
+@extensible
+def calling() -> None:
+    """A piece of a tool call arrived. Nothing here: whoever shows what the model does extends it."""
+
+
 async def events(provider: Provider, path: str, body: dict):
     """The events of a streamed `POST` as they come: the request runs in a thread that hands every event to the loop."""
     loop, queue = asyncio.get_running_loop(), asyncio.Queue()
@@ -152,6 +157,7 @@ async def chat_completions(provider: Provider, model: str, messages: list[dict],
                 on_text(text)
             calls = reply.setdefault("tool_calls", []) if delta.get("tool_calls") else []
             for piece in delta.get("tool_calls") or []:  # a call arrives whole or in pieces that name its index
+                calling()
                 index = piece["index"] if isinstance(piece.get("index"), int) else len(calls)
                 if index >= len(calls):
                     calls.append({"id": "", "type": "function", "function": {"name": "", "arguments": ""}})
@@ -207,4 +213,4 @@ async def complete(messages: list[dict], on_text=stream, tools: list[dict] | Non
             if not tools or "tool" not in str(e).lower():
                 raise
             without_tools.add((provider.name, model))
-    return tooltext.read(await send(provider, model, tooltext.write(messages, tools), tooltext.visible(on_text), None))
+    return tooltext.read(await send(provider, model, tooltext.write(messages, tools), tooltext.visible(on_text, calling), None))

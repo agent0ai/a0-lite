@@ -27,5 +27,5 @@ def text() -> str:
 @after("extensions.agent.sections")
 def prompt(call: Call) -> None:
     if found := text():
-        intro = "Instructions from the AGENTS.md files that apply here. Follow them; a later file overrides an earlier one."
+        intro = "Instructions from AGENTS.md files that apply here. Follow them; later file overrides earlier."
         call.result["context"] = f"{intro}\n\n{found}"

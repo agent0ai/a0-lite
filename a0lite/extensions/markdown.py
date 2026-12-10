@@ -104,7 +104,7 @@ def render(text: str, width: int) -> tuple[str, ...]:
             at += 1
         elif line.lstrip().startswith("|") and at < len(lines) and DIVIDER.match(lines[at]):
             end = next((n for n in range(at, len(lines)) if not lines[n].lstrip().startswith("|")), len(lines))
-            out += table(lines[at - 1 : end], width)
+            out += [""] * bool(out and out[-1]) + table(lines[at - 1 : end], width)  # set apart from what is above it
             at = end
         elif found := HEADING.match(line):
             out += wrapped(each(plain(found[1]), "highlight", bold=True), width)

@@ -73,10 +73,10 @@ class SkillsTest(unittest.TestCase):
 
         with mock.patch.dict(skills.skills, {"pdf": skills.Skill(Path("/s/pdf/SKILL.md"), "PDF", "Read PDFs")}, clear=True):
             prompt = agent.system_prompt()
-        self.assertTrue(prompt.startswith("You are Agent Zero Lite"))
+        self.assertTrue(prompt.startswith(config.prompt("system")))
         self.assertLess(prompt.index("<context>"), prompt.index("\n/s/pdf/SKILL.md | PDF | Read PDFs\n</skills>"))
         self.assertTrue(context.text().endswith(f'<file path="{mine}">\nmine\n</file>'))
-        self.assertIn(f"\n\n<cwd>\nYour working directory, where your shell starts: {self.cwd}\n</cwd>", prompt)
+        self.assertIn(f"\n\n<cwd>\nWorking directory, your shell starts here: {self.cwd}\n</cwd>", prompt)
         import extensions.chat as chat
 
         chat.new()  # a chat notes what its system prompt holds, and is told what is no longer so
@@ -84,12 +84,12 @@ class SkillsTest(unittest.TestCase):
         self.addCleanup(agent.attachments.clear)
         agent.opening()
         agent.renew()
-        self.assertEqual((sorted(chat.meta["sections"]), agent.attachments), (["context", "cwd"], []))
+        self.assertEqual((sorted(chat.meta["sections"]), agent.attachments), (["context", "cwd", "date", "image"], []))
         expected[1].write_text("project, changed")
         os.chdir(self.cwd.parent)
         agent.renew()
         changed = [part["text"] for part in agent.attachments]
-        self.assertTrue(changed[0].startswith(agent.CHANGED.format(name="cwd") + f"\n\n<cwd>\nYour working directory"))
+        self.assertTrue(changed[0].startswith(agent.CHANGED.format(name="cwd") + f"\n\n<cwd>\nWorking directory"))
         self.assertTrue(changed[1].startswith(agent.CHANGED.format(name="context")) and "project" not in changed[1])
         agent.renew()
         self.assertEqual(len(agent.attachments), 2)  # told once

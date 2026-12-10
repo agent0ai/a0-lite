@@ -30,6 +30,7 @@ class Step:
     ok: bool | None = None
     began: float = field(default_factory=time.monotonic)
     took: float | None = None  # seconds, once it ended
+    output: str = ""  # what the tool returned, once it ended
     _extras: dict[str, Any] = field(default_factory=dict)  # free space for extensions
 
 
@@ -116,5 +117,7 @@ async def run(call: dict) -> str:
     except Exception as e:
         result = Result(f"Error: {e}", False)
     result = result if isinstance(result, Result) else Result(result)
-    finish(step or start(name or "?"), result.ok)
+    step = step or start(name or "?")
+    step.output = result.text
+    finish(step, result.ok)
     return shorten(result.text)

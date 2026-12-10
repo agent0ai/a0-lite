@@ -173,6 +173,8 @@ async def responses(provider: llm.Provider, model: str, messages: list[dict], on
         if text := text if reply["content"] else text.lstrip():  # a reply does not start with white space
             reply["content"] += text
             on_text(text)
+        if kind == "response.output_item.added" and item["type"] == "function_call":
+            llm.calling()
         if kind == "response.output_item.done" and item["type"] == "reasoning":
             reasoning.append(item)
         if kind == "response.output_item.done" and item["type"] == "function_call":

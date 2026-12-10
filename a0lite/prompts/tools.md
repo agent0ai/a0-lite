@@ -1,11 +1,12 @@
-You can call tools. To call one, end your message with a block like this and stop writing:
+call a tool: end message with a block like this and stop:
 
 <tool_call>
 {"name": "tool name", "arguments": {"argument": "value"}}
 </tool_call>
 
-The result comes back in the next message inside <tool_response> tags. Call one tool at a time and wait for its result.
+independent calls: several blocks in one message, they run in parallel
+results come in next message; never write them yourself
 
-The tools, each described by its name, description and the JSON schema of its arguments:
+tools and schemas:
 
 {tools}

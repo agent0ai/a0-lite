@@ -80,6 +80,7 @@ When the user requests a durable behavior change, record it here or in the relev
 
 - The user reviews all code personally: no ballast, nothing speculative, short readable code over clever code
 - Commit only when the user asks
+- What the model is sent with every request is written terse, the way Agent Zero writes prompts: `prompts/`, tool descriptions, the intros of prompt sections, skill descriptions. No filler words, articles or sentences where a few words say it; the measure is tokens before the first word, kept below 1000
 
 ## Project
 
@@ -120,10 +121,11 @@ Binding for every change. Update this list as the project learns; never weaken i
 | `a0lite/core/` | The kernel: extension system, config hierarchy, plugins that are on, dispatcher, commands, text in and out. `core/__init__.py` holds `VERSION`, the only place the version is written |
 | `a0lite/extensions/` | Bundled extensions, what A0 Lite always does: input box, chats, models, the agent, its tools, sessions, trust, plugin management, commands |
 | `a0lite/skills/` | Built-in skills: `a0lite_docs`, what the agent reads to control and extend A0 Lite |
-| `a0lite/prompts/` | `system.md`, the base of the system prompt, `compaction.md`, the request for a summary, `steer.md`, what goes around a message that joins a running turn, and `tools.md`, how a model without function calling is told to call tools |
-| `a0lite/plugins/` | The plugin contract and the bundled plugins in `plugins/a0lite/`: `acp`, `anthropic`, `codex`, `gemini`, `goal`, `transcript`, `image`, `update` |
+| `a0lite/prompts/` | `system.md`, the base of the system prompt, `compaction.md`, the request for a summary, `steer.md`, what goes around a message that joins a running turn, `tools.md`, how a model without function calling is told to call tools, and `terminal.md`, the description of the `terminal` tool |
+| `a0lite/plugins/` | The plugin contract and the bundled plugins in `plugins/a0lite/`: `acp`, `anthropic`, `codex`, `gemini`, `goal`, `transcript`, `image`, `update`, `tips` |
 | `a0lite/config.json` | The bundled config, the furthest level of the hierarchy: provider presets |
 | `tests/` | Kernel contract tests, standard library only |
+| `assets/` | Pictures the README shows |
 | `install.sh` | Installer, also what an update runs |
 | `release.json` | What a release tells installations that look for updates, beside its version: `notice`, a text shown before updating to it |
 | `.github/workflows/release.yml` | Makes the release `v<version>` from a push to `main` whose version has no tag yet |
@@ -165,18 +167,33 @@ A plugin is a folder `plugins/<author>/<repo>/` with a `plugin.json`, `extension
 
 ### Installation
 
-`install.sh` puts a copy of A0 Lite into `~/.a0lite/app`, gets uv if it is missing (into `~/.a0lite/bin`), lets uv install a portable Python into `~/.a0lite/python` and the virtual environment into `~/.a0lite/app/.venv`, and writes the launcher `~/.local/bin/a0lite`. It also links `~/.local/bin/a0` to that launcher, unless an `a0` already exists there or anywhere on `PATH`: the short name is shared with other Agent Zero tools (`a0cli`), and whichever is installed first keeps it, so docs and messages always name the command `a0lite`. The copy comes from the folder the script sits in when it is run as a file inside an A0 Lite checkout (without `.git`, `.venv`, `.env`, `tmp` and caches); otherwise, as when piped from `https://a0lite.agent-zero.ai/install.sh`, it is the latest release on GitHub (`agent0ai/a0-lite`), or the one `A0LITE_VERSION` names. The copy is made beside the installation and takes its place once it is whole; the virtual environment of an installation that was there stays and uv brings it up to date. The installed copy is independent of the checkout, which runs directly with `uv run python -m a0lite`. `A0LITE_HOME`, `A0LITE_BIN` and `A0LITE_REPO` override the defaults. Config that lies in `~/.a0lite` itself, where it was before there was `~/.a0lite/config`, is moved into the global root. It targets POSIX shells; Windows is not covered.
+`install.sh` puts a copy of A0 Lite into `~/.a0lite/app`, gets uv if it is missing (into `~/.a0lite/bin`), lets uv install a portable Python into `~/.a0lite/python` and the virtual environment into `~/.a0lite/app/.venv`, and writes the launcher `~/.local/bin/a0lite`. It also links `~/.local/bin/a0` to that launcher, unless an `a0` already exists there or anywhere on `PATH`: the short name is shared with other Agent Zero tools (`a0cli`), and whichever is installed first keeps it, so docs and messages always name the command `a0lite`; only the README says `a0`, as the user wants it. The copy comes from the folder the script sits in when it is run as a file inside an A0 Lite checkout (without `.git`, `.venv`, `.env`, `tmp`, `build`, `dist` and caches); otherwise, as when piped from `https://a0lite.agent-zero.ai/install.sh`, it is the latest release on GitHub (`agent0ai/a0-lite`), or the one `A0LITE_VERSION` names. The copy is made beside the installation and takes its place once it is whole; the virtual environment of an installation that was there stays and uv brings it up to date. The installed copy is independent of the checkout, which runs directly with `uv run python -m a0lite`. `A0LITE_HOME`, `A0LITE_BIN` and `A0LITE_REPO` override the defaults. Config that lies in `~/.a0lite` itself, where it was before there was `~/.a0lite/config`, is moved into the global root. It targets POSIX shells; Windows is not covered.
 
 ### Releases and updates
 
 The version is `VERSION` in `a0lite/core/__init__.py`. Pushing a commit to `main` that changes it is the release: `.github/workflows/release.yml` runs the tests, tags the commit `v<version>` and publishes the release with `release.json`, the repository's file with the version added. An installation asks for `releases/latest/download/release.json`, one request, and updates by running the `install.sh` of that tag, so every release installs itself and an old version never needs to know how. The plugin `a0lite/update` does the asking and offering, see [a0lite/plugins/a0lite/AGENTS.md](a0lite/plugins/a0lite/AGENTS.md). The package for PyPI is built with `uv build`; A0 Lite installed that way is updated by whatever installed it.
 
+`A0LITE_HOME` names another folder in place of `~/.a0lite`: an A0 Lite started with it is an instance of its own, with its own config, secrets, chats, trust, sessions and global plugins, and so is everything it starts, as the variable is inherited. It starts with nothing set up.
+
 `~/.a0lite` holds the installation (`app`, `python`, `bin`), what A0 Lite keeps (`chats`, the sockets of running sessions in `sessions`, `trust.json`, `update.json`) and, in `config`, all config that is the user's own.
+
+## Developing A0 Lite
+
+The checkout runs with `uv run python -m a0lite` and uses its own code, but the state in `~/.a0lite` is that of the installed A0 Lite, the user's keys and chats among it. Work on the checkout with an instance of its own:
+
+```sh
+env -u A0LITE_SESSION A0LITE_HOME=$PWD/tmp/home uv run python -m a0lite [command]
+```
+
+- `A0LITE_HOME` keeps everything the checkout reads and writes in `tmp/home`, which git ignores and no installation copies. Never run the checkout against `~/.a0lite` to try a change that reads or writes config.
+- `env -u A0LITE_SESSION` matters to an agent that is itself a session of A0 Lite: its shell names that session, and a command of the checkout would be sent there and run by the installed code. Without the variable the checkout runs it.
+- The instance has no model at first. Give it one once: copy `config.json` and `.env` from `~/.a0lite/config/.a0lite` to `tmp/home/config/.a0lite`, or run `/provider` in it. Trust the repository in it with `trust`.
+- A test never needs this: tests run in a temporary home.
 
 ## Verification
 
 - `uv run python -m unittest discover -t . tests` must pass
-- After changing the input box, the header or a command, run `uv run python -m a0lite` in a terminal and exercise the change, including resizing the window; the tests cover the input logic but not the terminal
+- After changing the input box, the header or a command, run the checkout in a terminal as said under Developing A0 Lite and exercise the change, including resizing the window; the tests cover the input logic but not the terminal
 
 ## Child DOX Index
 
@@ -187,4 +204,4 @@ The version is `VERSION` in `a0lite/core/__init__.py`. Pushing a commit to `main
 | [a0lite/plugins/AGENTS.md](a0lite/plugins/AGENTS.md) | Plugin layout and rules, and the bundled plugins |
 | [tests/AGENTS.md](tests/AGENTS.md) | Tests |
 
-Root-owned files: `a0lite/__main__.py`, `a0lite/config.json`, `install.sh`, `release.json`, `.github/workflows/release.yml`, `pyproject.toml`, `uv.lock`, `README.md`, `.gitignore`.
+Root-owned files: `a0lite/__main__.py`, `a0lite/config.json`, `install.sh`, `release.json`, `.github/workflows/release.yml`, `pyproject.toml`, `uv.lock`, `README.md`, `assets/`, `.gitignore`.

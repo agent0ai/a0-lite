@@ -15,6 +15,7 @@ import sys
 import termios
 import tty
 import unicodedata
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Callable
@@ -28,6 +29,7 @@ line = ""  # output that has not reached its line break yet, drawn above the box
 handlers: dict[str, list[Callable]] = {}  # by key name, what `on` registered
 live: list[str] = []  # rows that may still change, drawn above the box until their owner writes them as output
 stale = 0  # rows on screen, from the cursor down, that hold an old drawing: `draw` writes over them and clears the rest
+typed: ContextVar[str] = ContextVar("typed", default="")  # the command the box took, until it is echoed: kept by task, so only what it writes itself echoes it
 spaced = True  # whether the output ends with an empty line, so the next thing needs none before it
 saved = None  # the terminal settings to return to, while the keyboard is taken
 pending, decode = "", codecs.getincrementaldecoder("utf-8")("ignore").decode  # keyboard input not yet complete
@@ -438,6 +440,8 @@ def show(text: str) -> None:
     Text that has not reached its line break yet waits in `line` and is drawn with the box.
     """
     global line, spaced, stale
+    if command := typed.get():
+        trace(command)
     *whole, line = (line + text).split("\n")
     width = max(1, os.get_terminal_size().columns - 2)
     hide()
@@ -452,6 +456,7 @@ def show(text: str) -> None:
 def echo(text: str) -> None:
     """Leave an input in the scrollback as a finished box, above the open box."""
     global spaced
+    typed.set("")  # whoever echoes an input while a command runs has said what there is to say
     if line:
         show("\n")
     hide()
@@ -460,6 +465,12 @@ def echo(text: str) -> None:
     spaced = True
     if boxes:
         draw(boxes[-1])
+
+
+@extensible
+def trace(command: str) -> None:
+    """A command entered in the box shows something for the first time: its call is echoed above that."""
+    echo(command)
 
 
 class Screen:
@@ -597,10 +608,10 @@ async def prompt() -> str | None:
     if box.result:
         history.append(box.result)
         name = box.result.strip().partition(" ")[0].lstrip("/-")
-        if not box.result.startswith("/") or not commands.find(name):  # a command leaves no trace of its own, a mistyped one does
+        if not box.result.startswith("/") or not commands.find(name):
             echo(box.result)
-        elif line or not spaced:
-            ui.write("\n" * bool(line))  # an empty line sets its output apart from what came before
+        else:
+            typed.set(box.result)  # a command is echoed once it shows something: one that shows nothing leaves no trace
         open_box(Box(history=history))
     return box.result
 
@@ -615,6 +626,7 @@ def take_screen(call: Call) -> None:
 def cleared(call: Call) -> None:
     global line, spaced, stale
     line, spaced, stale = "", True, 0
+    typed.set("")  # the command that cleared the screen is gone with it
     for box in boxes:
         box.drawn = []
 

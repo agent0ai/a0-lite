@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -171,6 +172,12 @@ class HierarchyTest(unittest.TestCase):
         """As the user answers the question about what a project folder brings."""
         for project in projects:
             paths.set_trust(project, True)
+
+    def test_another_home_is_an_instance_of_its_own(self):
+        code = "import sys; sys.path.insert(0, 'a0lite'); from core import paths; print(paths.HOME, paths.personal())"
+        environment = {**os.environ, "A0LITE_HOME": str(self.home / "dev")}
+        said = subprocess.run([sys.executable, "-c", code], env=environment, cwd=Path(__file__).parent.parent, capture_output=True, text=True)
+        self.assertEqual(said.stdout.split(), [str(self.home / "dev"), str(self.home / "dev/config/.a0lite")])
 
     def test_roots_closest_first_then_home_then_installation(self):
         work = self.home / "work"

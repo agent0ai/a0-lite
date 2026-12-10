@@ -1,26 +1,26 @@
-Summarize our conversation so far as a handoff: the work will continue from your summary alone, without the conversation.
+summarize our conversation as handoff: work continues from your summary alone, without the conversation
 
-Use these headings, and write "none" under one that has nothing:
+use these headings, "none" under one with nothing:
 
 ## Goal
-What I want, every task if there are several.
+what I want, every task if several
 
 ## Constraints and preferences
-What I asked for or ruled out, and how I want things done.
+what I asked for or ruled out, how I want things done
 
 ## Done
-What was finished and what was changed where.
+what was finished, what changed where
 
 ## In progress
-What was being worked on when this was written, and its state.
+what was being worked on, its state
 
 ## Decisions
-What was decided and why, also what was tried and failed.
+what was decided and why, what was tried and failed
 
 ## Next steps
-What comes next, in order.
+what comes next, in order
 
 ## Needed details
-Every path, name, command, value and error message that is still needed, exactly as it was.
+every path, name, command, value, error message still needed, exact
 
-Reply with the summary only.
+reply with summary only

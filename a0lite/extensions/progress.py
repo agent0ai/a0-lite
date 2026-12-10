@@ -1,7 +1,7 @@
 """Progress: a turn of the agent, written as it happens, over one line that says where the turn stands.
 
 A reply of the model goes into the scrollback line by line as it arrives, a row per tool call when
-the call ends. What is not whole yet, the last line of a reply or a step that runs, changes above the
+the call ends, or as much of a call as `/verbosity` asks for. What is not whole yet, the last line of a reply or a step that runs, changes above the
 input box, and under it the line: what the model does now, the model, the time taken and the tokens sent and
 received. The line is written once, when the response ends, with how it ended.
 """
@@ -11,6 +11,7 @@ import shutil
 import time
 
 from core import config, ui
+from core.commands import command
 from core.extensions import UNSET, Call, after, before, extensible
 
 from . import markdown, tools
@@ -26,11 +27,19 @@ ENDS = {  # how a response ended, and with "Paused" where one stands still
     "Paused": ("‖", "primary"),
 }
 BEAT = 1.6  # seconds of a heartbeat, the glow of a running step: two beats in its first half, then rest
-ICONS = {True: ("⬢", "success"), False: ("⬢", "error"), None: ("⬢", "blue")}  # how a step ended; None: it goes on
+ICONS = {True: ("⬢", "success"), False: ("⬢", "error"), None: ("⬢", "highlight")}  # how a step ended; None: it goes on
 SLOW = 10  # seconds from which a step's time is shown
+MODES = {  # how much of a tool call is shown, from the least to the most
+    "minimal": "No tool calls, only what the model does now",
+    "compact": "A mark per tool call, in one row",
+    "default": "A row per tool call, with what it runs",
+    "preview": "The row and the first lines of the output",
+}
+PEEK = 5  # lines of a step's output that `preview` shows
 
 
 steps: list[Step] = []  # the ones that run
+marks: list[Step] = []  # in `compact`, the ones that ended and are not written yet: their row of marks still grows
 together = [0, 0]  # the steps that were started together: how many they are, and how many of them are written
 reply = ""  # of the reply that is arriving, what is not written yet
 partial = False  # whether a reply is arriving
@@ -81,18 +90,68 @@ def glow(now: float) -> str:
 
 
 @extensible
-def row(step: Step, width: int) -> str:
-    """A step as one row: its state, its text as `tint` colors it, and at the end of the row its time once that is SLOW.
+def mode() -> str:
+    """How much of a tool call is shown, one of MODES: `verbosity` in the config."""
+    found = config.load().get("verbosity")
+    return found if found in MODES else "default"
 
-    A text with no room for all of it ends in `…`.
+
+def mark(step: Step) -> str:
+    """The state of a step: the hexagon, glowing while the step runs, then in the color of how it ended."""
+    return glow(time.monotonic()) if step.took is None else ui.paint(*ICONS[step.ok])
+
+
+def clock(step: Step) -> str:
+    """The time a step takes or took, once that is SLOW."""
+    took = time.monotonic() - step.began if step.took is None else step.took
+    return span(took) if took >= SLOW else ""
+
+
+def fit(text: str, room: int) -> str:
+    """A text in `room` columns: one with no room for all of it ends in `…`."""
+    return text if box.cells(text) <= room else text[: room - 1] + "…"
+
+
+@extensible
+def row(step: Step, width: int) -> str:
+    """A step as one row: its state, its text as `tint` colors it, and at the end of the row its time once that is SLOW."""
+    took = clock(step)
+    room = max(1, width - 2 - (len(took) + 2) * bool(took))
+    text = fit(step.text, room)
+    return f"{mark(step)} {tint(step, text)}" + (" " * (room - box.cells(text) + 2) + ui.paint(took, "muted")) * bool(took)
+
+
+def place(step: Step) -> tuple[int, int]:
+    """Where a step stands among those started together, and how many they are: as it ended, or as it runs now."""
+    return step._extras.get("progress.place") or (together[1] + steps.index(step), together[0])
+
+
+@extensible
+def dots(shown: list[Step], width: int) -> list[str]:
+    """Steps as marks side by side, each with its time behind it once that is SLOW, in as many rows as they need.
+
+    A line in place of the space joins the steps started together, and leads the row their group goes on in.
     """
-    now = time.monotonic()
-    icon = glow(now) if step.took is None else ui.paint(*ICONS[step.ok])
-    took = now - step.began if step.took is None else step.took
-    clock = span(took) if took >= SLOW else ""
-    room = max(1, width - 2 - (len(clock) + 2) * bool(clock))
-    text = step.text if box.cells(step.text) <= room else step.text[: room - 1] + "…"
-    return f"{icon} {tint(step, text)}" + (" " * (room - box.cells(text) + 2) + ui.paint(clock, "muted")) * bool(clock)
+    rows, room = [], 0
+    for step in shown:
+        took, (at, count) = clock(step).replace(" ", ""), place(step)
+        joined = count > 1 and at > 0
+        if room < 2 + len(took):
+            rows.append("")
+            room = width + (not joined)  # the first mark of a row has nothing before it, unless its group goes on there
+        lead = ui.paint("─", "muted") if joined else " " * bool(rows[-1])
+        rows[-1] += lead + mark(step) + ui.paint(took, "muted") * bool(took)
+        room -= 2 + len(took)
+    return rows
+
+
+@extensible
+def peek(step: Step, width: int) -> list[str]:
+    """The first PEEK lines of a step's output as muted rows under its row: `└` leads the first, `…` the last when more follow."""
+    lines = step.output.strip("\n").splitlines()
+    leads = ["└", *" " * (PEEK - 2), "…" if len(lines) > PEEK else " "]
+    clean = ["".join(char for char in line.expandtabs() if char.isprintable()) for line in lines[:PEEK]]
+    return [ui.paint(lead + fit(line, width - 1), "muted") for lead, line in zip(leads, clean)]
 
 
 def width() -> int:
@@ -118,9 +177,12 @@ def rows() -> list[str]:
     """What still changes, as lines: the running steps, the arriving reply, and last the line of the response."""
     if not ticker:
         return []
-    lines = [bracket(together[1] + at) + row(step, width()) for at, step in enumerate(steps)]
-    lines += [""] * bool(steps and reply) + render(reply) * bool(reply)
-    apart = tail != "blank" and not (steps and tail == "step") and tail != "reply"  # no gap between steps, none in a reply
+    shown = mode()
+    calls = dots(marks + steps * (shown == "compact"), width())
+    if shown in ("default", "preview"):
+        calls += [bracket(together[1] + at) + row(step, width()) for at, step in enumerate(steps)]
+    lines = calls + [""] * bool(calls and reply) + render(reply) * bool(reply)
+    apart = tail != "blank" and not (calls and tail == "step") and tail != "reply"  # no gap between steps, none in a reply
     return [""] * apart + lines + [""] * bool(lines) + [line(doing or "Working")]
 
 
@@ -133,12 +195,17 @@ def update() -> None:
 
 def render(text: str) -> list[str]:
     """Part of a reply as rows, as it reads behind what is written of the reply."""
-    return [*markdown.render("```\n" * fenced + text, width())]
+    apart = tail == "reply" and not fenced and text.startswith("|")  # a table right under a written row of the reply
+    return [""] * apart + [*markdown.render("```\n" * fenced + text, width())]
 
 
 def put(lines: list[str], kind: str) -> None:
     """Write rows that are whole as output; `kind` is what `tail` is after them. A "blank" line ends a reply."""
     global tail
+    if marks:  # their row is whole: something follows it
+        ended = dots(marks, width())
+        marks.clear()
+        put(ended, "step")
     apart = tail not in ("blank", "reply") and (kind, tail) != ("step", "step")
     tail = kind
     box.live[:] = rows()  # as it is under the new rows: the output draws it
@@ -173,6 +240,12 @@ def echoed(call: Call) -> None:
     tail = "blank"  # an input in the scrollback has an empty line under it
 
 
+@after("extensions.input.trace")
+def traced(call: Call) -> None:
+    global tail
+    tail = "other"  # what the command wrote stands under its echo
+
+
 async def animate() -> None:
     while True:
         await asyncio.sleep(0.1)
@@ -182,17 +255,17 @@ async def animate() -> None:
 
 @extensible
 def begin() -> None:
-    """A response starts, by the model in use, and its clock runs."""
-    global ticker, model, started
-    model, started, tokens[:] = config.load().get("model", "").rpartition("/")[2], time.monotonic(), [0, 0, 0]
+    """A response starts, and its clock runs."""
+    global ticker, started
+    started, tokens[:] = time.monotonic(), [0, 0, 0]
     ticker = asyncio.create_task(animate())
 
 
 @extensible
 def state(text: str) -> None:
-    """Say what the model does now, such as "Thinking"; nothing with an empty text."""
-    global doing, started, held
-    now = time.monotonic()
+    """Say what the model does now, such as "Thinking"; nothing with an empty text. The model is the one in use then."""
+    global doing, started, held, model
+    now, model = time.monotonic(), config.load().get("model", "").rpartition("/")[2]
     started += (now - held) * (doing in ENDS)  # the clock stood still meanwhile
     doing, held = text, now
     update()
@@ -204,6 +277,13 @@ def stream(text: str) -> None:
     global doing, reply, partial
     doing, reply = "Writing", reply + (text if partial else text.lstrip())
     partial = bool(reply)
+
+
+@extensible
+def calling() -> None:
+    """A piece of a tool call arrived: the model writes, though none of it is shown."""
+    global doing
+    doing = "Writing"
 
 
 @extensible
@@ -237,21 +317,29 @@ def group(count: int) -> None:
     together[:] = [count, 0]
 
 
-def bracket(at: int) -> str:
-    """The piece of the bracket beside the row at this place in the group; nothing beside a step that runs alone.
+def bracket(at: int, under: bool = False) -> str:
+    """The piece of the bracket beside the row at this place in the group, or with `under` beside the rows under it;
+    nothing beside a step that runs alone.
 
     It stands in the column of padding in front of the row, which the backspace gives up.
     """
     if together[0] < 2:
         return ""
-    return "\b" + ui.paint("┌" if at == 0 else "└" if at == together[0] - 1 else "│", "muted")
+    last = at == together[0] - 1
+    return "\b" + ui.paint((" " if last else "│") if under else "┌" if at == 0 else "└" if last else "│", "muted")
 
 
 @extensible
 def finish(step: Step, ok: bool | None) -> None:
-    """A step ended, well or not, and is written; with None it is left going on."""
+    """A step ended, well or not, and is written as `mode` says; with None it is left going on."""
     steps.remove(step)
-    put([bracket(together[1]) + row(step, width())], "step")
+    shown, at = mode(), together[1]
+    step._extras["progress.place"] = (at, together[0])
+    if shown == "compact":
+        marks.append(step)
+    elif shown != "minimal":
+        under = peek(step, width()) * (shown == "preview")
+        put([bracket(at) + row(step, width()), *(bracket(at, True) + line for line in under)], "step")
     together[1] += 1
 
 
@@ -288,6 +376,22 @@ def started(call: Call) -> None:
         start(call.result)
 
 
-SHOWN = {"agent.state": state, "agent.stream": stream, "agent.count": count, "agent.say": say, "tools.group": group, "tools.finish": finish}
+SHOWN = {"agent.state": state, "agent.stream": stream, "agent.count": count, "agent.say": say}
+SHOWN |= {"tools.group": group, "tools.finish": finish, "llm.calling": calling}
 for target, show in SHOWN.items():  # what the agent and its tools tell is shown, of a response that began
     after(f"extensions.{target}")(lambda call, show=show: ticker and show(*call.args, **call.kwargs))
+
+
+@command("verbosity", f"How much of a tool call is shown: verbosity, or verbosity {'|'.join(MODES)}", "verbose")
+async def verbosity(args: str) -> None:
+    if not args and not box.asking():
+        return ui.write(mode())
+    pick = [*MODES].index(mode())
+    if not (chosen := args.strip() or await box.run(box.Box(label="Verbosity", choices=[*MODES.items()], pick=pick))):
+        return None
+    if chosen not in MODES:
+        raise ValueError(f"No verbosity {chosen}. They are: {' '.join(MODES)}")
+    config.save({"verbosity": chosen})
+    if box.typed.get():  # picked in the dialog too, the echo says which
+        box.typed.set(f"/verbosity {chosen}")
+    ui.write(f"Verbosity changed to {chosen}: applies from the next tool call")

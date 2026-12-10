@@ -13,7 +13,7 @@ from .statusline import Item
 
 @after("extensions.agent.sections", order=-1)  # ahead of what depends on it
 def prompt(call: Call) -> None:
-    call.result["cwd"] = f"Your working directory, where your shell starts: {Path.cwd()}"
+    call.result["cwd"] = f"Working directory, your shell starts here: {Path.cwd()}"
 
 
 @after("extensions.statusline.items", order=-5)

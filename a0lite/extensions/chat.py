@@ -38,10 +38,11 @@ class Recorder:
         self.stream, self.kind, self.pending = stream, kind, ""
 
     def write(self, text: str) -> int:
+        written = self.stream.write(text)  # first: a command echoed on the way is recorded ahead of what it wrote
         *lines, self.pending = (self.pending + text).split("\n")
         if lines:
             record(self.kind, "\n".join(lines) + "\n")
-        return self.stream.write(text)
+        return written
 
     def __getattr__(self, name: str):
         return getattr(self.stream, name)
@@ -195,10 +196,15 @@ def begin(call: Call) -> None:
     resuming = False
 
 
+@before("extensions.input.trace")
+def traced(call: Call) -> None:
+    record("in", call.args[0])
+
+
 @after("extensions.input.prompt")
 def entered(call: Call) -> None:
     if isinstance(call.result, str):
-        if not call.result.startswith("/"):  # commands are not shown, so not drawn again either
+        if not call.result.startswith("/"):  # a command is recorded when it is echoed
             record("in", call.result)
         if saved:
             save()

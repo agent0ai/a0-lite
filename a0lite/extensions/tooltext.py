@@ -65,8 +65,8 @@ def read(reply: dict) -> dict:
     return {**reply, "content": CALL.sub("", reply["content"]).strip(), **({"tool_calls": calls} if calls else {})}
 
 
-def visible(on_text):
-    """Pass a reply on as it arrives, up to where a tool call starts."""
+def visible(on_text, on_call):
+    """Pass a reply on as it arrives, up to where a tool call starts; what comes from there on is told to `on_call`."""
     seen, shown = "", 0
 
     def receive(text: str) -> None:
@@ -78,5 +78,7 @@ def visible(on_text):
         if end > shown:
             on_text(seen[shown:end])
             shown = end
+        if TAG in seen:
+            on_call()
 
     return receive

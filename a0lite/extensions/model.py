@@ -81,7 +81,6 @@ async def provider(args: str) -> None:
 async def model(args: str) -> None:
     if not args and not asking():
         return ui.write(config.load().get("model") or "No model is set")
-    agent.idle()
     if not (current := llm.providers().get(config.load().get("provider", ""))):
         if not args and asking():
             return await provider("")  # which goes on to the model

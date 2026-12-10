@@ -1,6 +1,34 @@
-# Agent Zero Lite
+<p align="center">
+  <img src="assets/banner.svg" alt="Agent Zero" width="100%">
+</p>
 
-A simple, extensible, reliable agent: the ideas of Agent Zero rebuilt on minimalism. A tiny Python kernel where everything is an extension.
+<p align="center">
+  <a href="https://agent-zero.ai"><img alt="Website" src="https://img.shields.io/badge/www-agent--zero.ai-0A192F?style=flat&amp;logo=googlechrome&amp;logoColor=white"></a>
+  &nbsp;
+  <a href="https://discord.gg/B8KZKNsPpj"><img alt="Discord" src="https://img.shields.io/badge/Discord-5865F2?style=flat&amp;logo=discord&amp;logoColor=white"></a>
+  &nbsp;
+  <a href="https://x.com/Agent0ai"><img alt="X" src="https://img.shields.io/badge/X-000000?style=flat&amp;logo=x&amp;logoColor=white"></a>
+  &nbsp;
+  <a href="https://www.youtube.com/@AgentZeroFW"><img alt="YouTube" src="https://img.shields.io/badge/YouTube-FF0000?style=flat&amp;logo=youtube&amp;logoColor=white"></a>
+  &nbsp;
+  <a href="https://github.com/sponsors/agent0ai"><img alt="GitHub Sponsors" src="https://img.shields.io/badge/Sponsors-FF69B4?style=flat&amp;logo=githubsponsors&amp;logoColor=white"></a>
+</p>
+
+# Agent Zero Lite - smaller than Pi, more extensible
+
+> **Work in progress.**
+
+The extension system, plugins and code execution of Agent Zero, rebuilt as the smallest agent we can make. Smaller than Pi.
+
+- **One tool: the terminal.** Everything else is a `SKILL.md` or an `AGENTS.md`.
+- **Zero bloat.** No MCP, no rules, no permission prompts, no dependencies.
+- **Extensible all the way down.** Every relevant function is an extension point, and extensions extend each other.
+- **Configurable on every level.** Global, per folder, per project. The closest one wins.
+- **Zero telemetry.**
+
+<p align="center">
+  <img src="assets/session.png" alt="A0 Lite building and checking a small site in the terminal" width="100%">
+</p>
 
 ## Install
 
@@ -8,51 +36,73 @@ A simple, extensible, reliable agent: the ideas of Agent Zero rebuilt on minimal
 curl -LsSf https://a0lite.agent-zero.ai/install.sh | sh
 ```
 
-Or run `./install.sh` in a checkout to install that copy, or `uv run python -m a0lite` to run the checkout itself. Everything lands in `~/.a0lite`; the `a0lite` command in `~/.local/bin`, with `a0` as its short name unless another `a0` is already installed.
+Then run `a0`.
 
-## Use
+## A0 Lite and Pi
 
-```sh
-a0lite            # interactive session
-a0lite help       # one command, for scripts
-a0lite init       # give this directory its own config; init shared makes a .a0lite in it
-a0lite info       # what applies here: config roots, plugins, skills
-a0lite resume ID  # continue an earlier chat
-a0lite provider   # choose the provider and its API key
-a0lite model      # choose the model
-a0lite reasoning  # how much the model thinks: reasoning high, reasoning default
-a0lite params     # parameters sent with every request: params temperature=0.7
-a0lite update     # update A0 Lite; a newer version is also offered when a session starts
-a0lite sessions   # running sessions; a0lite --session=ID <command> runs a command inside one
-a0lite context    # context in use and its limits; compact frees it
-```
+<table>
+  <tr>
+    <th width="50%">A0 Lite</th>
+    <th width="50%">Pi</th>
+  </tr>
+  <tr>
+    <td valign="top"><h3>1 tool</h3><p>The terminal.</p></td>
+    <td valign="top"><h3>4 tools</h3><p>Read, bash, edit, write.</p></td>
+  </tr>
+  <tr>
+    <td valign="top"><h3>Every relevant function extensible</h3><p>158 functions that a few lines of Python can wrap, replace or run before and after, in the kernel, the extensions and every plugin.</p></td>
+    <td valign="top"><h3>Hooks</h3><p>TypeScript extensions listen to a fixed list of 22 lifecycle events.</p></td>
+  </tr>
+  <tr>
+    <td valign="top"><h3>5.8k lines of Python</h3><p>Runtime: 157 MB of Python and uv.</p><p><sub>The project's own code only, without dependencies and tests.</sub></p></td>
+    <td valign="top"><h3>133k lines of TypeScript</h3><p>Runtime: 275 MB of Node.js and npm packages.</p><p><sub>The project's own code only, without dependencies and tests.</sub></p></td>
+  </tr>
+  <tr>
+    <td valign="top"><h3>0 external dependencies</h3><p>Zero exposure to supply chain attacks, zero dependency conflicts.</p></td>
+    <td valign="top"><h3>108 external dependencies</h3><p>npm packages installed with it, 17 of them direct.</p></td>
+  </tr>
+  <tr>
+    <td valign="top"><h3>1,014 tokens</h3><p>Sent before your first word (system prompt, tools, skills...).</p></td>
+    <td valign="top"><h3>1,557 tokens</h3><p>Sent before your first word (system prompt, tools, skills...).</p></td>
+  </tr>
+  <tr>
+    <td valign="top"><h3>40% lighter on tokens</h3><p>The same tasks on the same models: bug fixes, features, scripts, repo chores.</p></td>
+    <td valign="top"><h3>1.7× the tokens</h3><p>For the same work.</p></td>
+  </tr>
+  <tr>
+    <td valign="top"><h3>12% faster, 11% cheaper</h3><p>Per task, on average.</p></td>
+    <td valign="top"><h3>The baseline</h3><p>Pi 1.4.0.</p></td>
+  </tr>
+  <tr>
+    <td valign="top"><h3>92% of tasks done right</h3><p>7 runs in 211 touched something they should not have.</p></td>
+    <td valign="top"><h3>84% of tasks done right</h3><p>20 runs in 211 touched something they should not have.</p></td>
+  </tr>
+  <tr>
+    <td valign="top"><p>The landing page A0 Lite built from one prompt.</p></td>
+    <td valign="top"><p>The landing page Pi built from the same prompt.</p></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="assets/landing-a0lite.png" alt="The landing page A0 Lite built" width="100%"></td>
+    <td align="center"><img src="assets/landing-pi.png" alt="The landing page Pi built" width="100%"></td>
+  </tr>
+  <tr>
+    <td valign="top"><h3>No MCP</h3><p>A skill and a shell command do the same job.</p></td>
+    <td valign="top"><h3>MCP built in</h3><p>Servers, tool exposure and logins to configure.</p></td>
+  </tr>
+</table>
 
-In the session, type `/` to list commands. Run `/model` once to pick a provider and model, then just type.
+Estimates from our own benchmark: averages over 211 runs of each agent on the same 29 short tasks, with DeepSeek V4.1 Flash, GPT-6 Luna, Claude Haiku 5.5, Claude Sonnet 5.5 and GLM 5.3 Flash. The token saving differs by model, from none on GLM to half on GPT-6 Luna. Tokens before the first word and the landing pages: `deepseek-v4-1-flash-1017`.
 
-Your own config is in `~/.a0lite/config`, which mirrors your folders: `~/.a0lite/config/.a0lite` applies everywhere, and `init` makes one for a directory. A `.a0lite` inside a project is what the project shares; it and a project's `AGENTS.md` are used once you trust the folder. The closest config wins, and API keys stay in your global one.
+---
 
-`/plugins` lists the plugins and turns them on and off; `a0lite plugins install author/repo` installs one from GitHub with what it depends on, and `a0lite plugins check author/repo` shows that first.
-
-The providers `anthropic` and `gemini` talk to Claude and Gemini over their own APIs. The provider `codex` uses a ChatGPT subscription instead of an API key: choosing it shows an address and a code to sign in with.
-
-## Extend
-
-Drop a Python file into any `.a0lite/extensions/` folder:
-
-```python
-from core import ui
-from core.commands import command
-from core.extensions import after
-
-
-@command("hello", "Say hello", "hi")
-def hello(args: str) -> None:
-    ui.write(f"Hello {args or 'world'}")
-
-
-@after("core.kernel.message")  # or @before; order=... sorts extensions on the same side
-def echo(call) -> None:
-    ui.write(f"You said: {call.args[0]}")
-```
-
-`AGENTS.md` describes the architecture and the rules.
+<p align="center">
+  Made by <a href="https://agent-zero.ai">Agent Zero</a>
+</p>
+<p align="center">
+  <a href="https://agent-zero.ai">Website</a> ·
+  <a href="https://github.com/agent0ai">GitHub</a> ·
+  <a href="https://discord.gg/B8KZKNsPpj">Discord</a> ·
+  <a href="https://x.com/Agent0ai">X</a> ·
+  <a href="https://www.youtube.com/@AgentZeroFW">YouTube</a> ·
+  <a href="https://github.com/sponsors/agent0ai">Sponsor</a>
+</p>

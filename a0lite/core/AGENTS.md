@@ -10,7 +10,7 @@ The kernel. It knows the config hierarchy, loads extensions and dispatches; it d
 | --- | --- |
 | `extensions.py` | `extensible`, `before`, `after`, `wrap`, `Call`, `UNSET`, `package()` and `load()` |
 | `__init__.py` | `VERSION`, the only place the version is written |
-| `paths.py` | `ROOT` (the installation: the folder that holds `core/`), `HOME` (`~/.a0lite`), `personal()`, `projects()`, `trust()`, `set_trust()`, `roots()`, `launcher()` and `COMMAND` |
+| `paths.py` | `ROOT` (the installation: the folder that holds `core/`), `HOME` (`~/.a0lite`, or the folder `A0LITE_HOME` names, read once at import: another instance, with its own state), `personal()`, `projects()`, `trust()`, `set_trust()`, `roots()`, `launcher()` and `COMMAND` |
 | `config.py` | `config.json`, `.env` and `prompts/` of all config roots: reading, merging, saving |
 | `plugins.py` | `Plugin`, `found()`, `enabled()`, `loaded`, `folders()`: the plugins of all config roots and which are on |
 | `kernel.py` | `main`, `run`, the session (`session`, `start`), the turn (`answer`, `answered`, `busy`, `turn`) and the dispatch chain `attempt` → `handle` → `message` |

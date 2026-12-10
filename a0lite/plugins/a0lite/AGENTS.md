@@ -16,6 +16,7 @@ The plugins A0 Lite ships with, under the author `a0lite`: features that work li
 | `transcript` | `transcript.py` | `/transcript`: the whole conversation with tool calls and results |
 | `image` | `image.py`, `refused.py` | `/image`: show the model an image file; images a model refuses are taken out of the conversation |
 | `update` | `update.py` | `/update`: a newer A0 Lite is looked for in the background, offered at the next start and installed |
+| `tips` | `tips.py`, and `tips.txt` | `/tips`: a tip under the line of a running answer |
 
 ## Local Contracts
 
@@ -24,6 +25,7 @@ The plugins A0 Lite ships with, under the author `a0lite`: features that work li
 - A hook target in here is `plugins.a0lite.<plugin>.extensions.<file>.<function>`.
 - What a plugin needs in the config it brings itself, as `codex` does, never the bundled `config.json`.
 - Each plugin has a `plugin.json` with `name`, `title`, `description`, `version` and `a0lite`.
+- A tip about what a plugin brings is a line of that plugin's own `tips.txt`, so it is shown only while the plugin is on; see Tips.
 
 ### ACP (`acp/extensions/acp.py`)
 
@@ -43,7 +45,7 @@ The plugins A0 Lite ships with, under the author `a0lite`: features that work li
 
 - A provider with `"api": "anthropic"` is served over the Messages API; the plugin brings the provider `anthropic` itself (`PRESET`, at `https://api.anthropic.com/v1` with the header `anthropic-version`), whose key is `$ANTHROPIC_API_KEY`. Its reasoning level is `output_config/effort`, from `low` to `max`. The key goes as the bearer token every provider gets.
 - Models come from `GET /models?limit=1000`. `max_tokens`, which the API requires, is the most the model can write, asked once per model from `GET /models/<id>` and kept in `limits`.
-- `claude` is the API (`llm.APIS["anthropic"]`): `POST /messages`, streamed. System messages go as `system`, the rest as messages of user and assistant by turns (`turns`): what follows of the same side joins it, so the results of a turn's tool calls and what the user sent behind them are one message. Tool calls are `tool_use` blocks, results `tool_result`, images `image` with a base64 source.
+- `claude` is the API (`llm.APIS["anthropic"]`): `POST /messages`, streamed. System messages go as `system`, the rest as messages of user and assistant by turns (`turns`): what follows of the same side joins it, so the results of a turn's tool calls and what the user sent behind them are one message. Tool calls are `tool_use` blocks, results `tool_result`, images `image` with a base64 source. A tool call that starts to arrive is told to `llm.calling()`.
 - Thinking is left to the model, nothing asks for it or turns it off. A reply that holds thinking keeps its content blocks as they came in `_extras["anthropic.content"]`, and they are sent back in place of what would be built from the message: the API wants them unchanged.
 - Thinking holds only for the conversation it came from: after a compaction or another change of what was sent before, the API refuses it with a 400 that names the `thinking` block. `claude` then drops what was kept from every message and asks once more; the conversation goes on without that thinking.
 - Cache: every request has `cache_control` at its top, so the API reads what was sent before from the cache and writes the rest there.
@@ -68,7 +70,7 @@ The plugins A0 Lite ships with, under the author `a0lite`: features that work li
 - Tokens: `CODEX_ACCESS_TOKEN` and `CODEX_REFRESH_TOKEN` in the `.env` of the global config root, written by `grant(values)` with `config.set_env`. They are read from the files on every request, not from the environment, so a token another session renewed is the one used.
 - `sign` (`@before` of `llm.fetch`) puts the access token, its account id and `session-id`, the id of the chat, into the provider's `headers`. The backend caches the prompt only for requests that name the same session. An access token that runs out within a minute is renewed first. Without tokens, or when renewing is refused, the request fails with `SIGN_IN`.
 - Models come from `GET /models?client_version=<VERSION>`, by `slug`.
-- `responses` is the API (`llm.APIS["codex"]`): `POST /responses`, streamed, with `store: false`. System messages go as `instructions`, the rest as input items (`items`): messages with `input_text`, `output_text` and `input_image` parts, tool calls as `function_call`, results as `function_call_output`; tools go flat, without the `function` level. The provider's `body` is merged last, such as `{"reasoning": {"effort": "high"}}`.
+- `responses` is the API (`llm.APIS["codex"]`): `POST /responses`, streamed, with `store: false`. System messages go as `instructions`, the rest as input items (`items`): messages with `input_text`, `output_text` and `input_image` parts, tool calls as `function_call`, results as `function_call_output`; tools go flat, without the `function` level. The provider's `body` is merged last, such as `{"reasoning": {"effort": "high"}}`. A tool call that starts to arrive is told to `llm.calling()`.
 - Reasoning: since nothing is stored at the backend, the reasoning of a reply comes back encrypted (`include: ["reasoning.encrypted_content"]`) and is sent again ahead of that reply's tool calls. It is kept with the reply, as `codex.reasoning` in the message's `_extras`, so it is saved and resumed with the chat, and any other provider gets the message without it.
 
 ### Goal (`goal/extensions/goal.py`)
@@ -87,6 +89,7 @@ The plugins A0 Lite ships with, under the author `a0lite`: features that work li
 ### Image (`image/extensions/image.py`)
 
 - `image <path>` attaches an image file (the types of `paste.IMAGES`) for the model with `agent.attach`: a line of text naming the path, then the image. Typed by the user it goes with the next message; called by the agent from its shell it arrives behind the tool result. A relative path is relative to the working directory of the session, not of the shell that calls.
+- The `image` section of the system prompt (`agent.sections`) tells the model how to call it from its shell.
 
 ### Refused images (`image/extensions/refused.py`)
 
@@ -110,3 +113,11 @@ The plugins A0 Lite ships with, under the author `a0lite`: features that work li
 ## Verification
 
 - `uv run python -m unittest discover -t . tests`, from the repository
+
+### Tips (`tips/extensions/tips.py`)
+
+- A tip is a line of a `tips.txt`: in a config root, beside its `config.json`, or in a plugin's folder, beside its `plugin.json`. `tips()` returns the lines of all of them, the config roots first, closest first, then the plugins that are on: ends trimmed, spaces inside reduced to one, empty lines left out, a line that is there twice once. Nothing replaces anything: unlike a prompt or an extension, a closer file adds to the further ones.
+- They are read at first use and kept in `found`; a changed file applies from the next start or `/reload`.
+- `under` (`@after` of `progress.rows`) adds the tip of the moment under what a running answer shows, `└ Tip: <text>` in `muted`, wrapped at the width of the terminal onto two rows at most. Which one is the time of day in steps of `EVERY` (10) seconds, so a tip stays that long and short answers do not all show the first. It is among the rows that change above the input box and never in the scrollback.
+- `/tips` writes them all, one per line.
+- The plugin's own `tips.txt` holds the tips on what A0 Lite does without plugins.

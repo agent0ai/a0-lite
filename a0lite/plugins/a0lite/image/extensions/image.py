@@ -4,6 +4,7 @@ from pathlib import Path
 
 from core import ui
 from core.commands import command
+from core.extensions import Call, after
 
 from extensions import agent, paste
 
@@ -16,3 +17,8 @@ def image(args: str) -> None:
     agent.attach({"type": "text", "text": f"Image {path}:"})
     agent.attach(paste.picture(paste.IMAGES[path.suffix.lower()], path.read_bytes()))
     ui.write(f"Attached {path}")
+
+
+@after("extensions.agent.sections")
+def prompt(call: Call) -> None:
+    call.result["image"] = "See an image: `$A0LITE image <absolute path>`."

@@ -84,6 +84,28 @@ class PluginsTest(unittest.IsolatedAsyncioTestCase):
         for file in (paths.ROOT / "extensions").glob("*.py"):  # or turning the plugin off would break them
             self.assertIsNone(re.search(r"^\s*(from|import) plugins\b", file.read_text(), re.M), file.name)
 
+    def test_tips_come_from_config_roots_and_plugins_that_are_on_and_show_under_a_running_answer(self):
+        self.write(".a0lite/config/.a0lite/tips.txt", "  My   own tip \n\nMy own tip\n" + "long " * 60)
+        self.write(".a0lite/config/.a0lite/plugins/acme/tools/tips.txt", "Tip of a plugin")
+        self.write(".a0lite/config/.a0lite/config.json", '{"plugins": {"a0lite/goal": false}}')
+        self.load()
+        import extensions.progress as progress
+
+        tips = sys.modules["plugins.a0lite.tips.extensions.tips"]
+        found = tips.tips()
+        self.assertEqual((found[0], found.count("My own tip"), "Tip of a plugin" in found), ("My own tip", 1, True))
+        self.assertIn("Change how much of a tool call is shown with /verbosity", found)  # the plugin's own
+        self.assertFalse([tip for tip in found if "/goal" in tip])  # a plugin that is off brings none
+        self.assertEqual(progress.rows(), [])  # nothing runs: no tip
+        running = mock.patch.multiple(progress, ticker=True, line=lambda text: text)  # as while an answer is made
+        with running, mock.patch.object(tips.time, "time", return_value=0):
+            self.assertEqual(progress.rows()[-2:], ["Working", " └ Tip: My own tip"])
+        with running, mock.patch.object(tips.time, "time", return_value=tips.EVERY):
+            under = progress.rows()[-2:]  # the next one, a long one: on two rows, cut behind them
+            self.assertTrue(under[0].startswith(" └ Tip: long long") and under[1].startswith("   long"), under)
+        tips.show()
+        self.assertEqual(self.written[-1].split("\n")[0], "My own tip")
+
     def test_what_is_off_brings_nothing_and_the_closest_copy_is_the_whole_plugin(self):
         self.write(".a0lite/config/.a0lite/plugins/acme/tools/extensions/ext.py", "LEVEL = 'home'")
         self.write(".a0lite/config/.a0lite/plugins/acme/tools/helpers/old.py")

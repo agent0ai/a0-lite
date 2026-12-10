@@ -19,15 +19,16 @@ import termios
 import time
 from pathlib import Path
 
-from core import ui
+from core import config, ui
 from core.extensions import Call, after, before
 
 from .tools import LIMIT, Result, shorten, tool
 
 TIMES = {  # seconds until control goes back: without any output, without new output, in total, quiet at a question
-    "run": (30, 15, 240, 5),
-    "wait": (120, 60, 600, 5),
+    "run": (30, 30, 240, 2),
+    "wait": (120, 60, 600, 2),
 }
+GRACE = 1  # seconds a background command is followed, so one that ends or fails at once is answered at once
 DIALOG = re.compile(r"y/n|yes/no|:\s*$|\?\s*$", re.I)  # what a last line looks like when a program asks
 CODES = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]|[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f]")
 
@@ -50,6 +51,7 @@ class Shell:
         self.busy, self.status, self.code = True, "0", None  # the first prompt ends the start
         self.turn = asyncio.Lock()  # calls to one shell take turns, in the order they came
         self.started = False  # whether its first prompt was waited for
+        self.background = False  # whether the agent was promised a message when what runs here ends
         env = os.environ | {"PS1": marker + "$?]", "PS2": "", "HISTFILE": "/dev/null", "PAGER": "cat", "GIT_PAGER": "cat"}
         self.pid, self.master = pty.fork()
         if not self.pid:  # the child becomes the shell, with the pseudo-terminal as its terminal
@@ -136,7 +138,7 @@ async def follow(shell: Shell, mode: str) -> Result:
         elif got and now - last > between:
             note = f"[No new output for {between} seconds, it may still be running. Call without arguments to wait, or reset.]"
         elif got and now - last > dialog and asks:
-            note = "[It seems to wait for an answer. Type one with `input`, or call without arguments to wait if it does not.]"
+            note = "[It seems to wait for an answer. Type one with `input` alone, \"\\n\" for Enter, or call without arguments to wait if it does not.]"
         else:
             await asyncio.sleep(0.05)
             continue
@@ -145,22 +147,14 @@ async def follow(shell: Shell, mode: str) -> Result:
         return Result(f"{result}\n{note}".strip() or "[no output]", ok)
 
 
-DESCRIPTION = """Run a shell command in a bash session on the user's machine and get its output. \
-The session stays: working directory, variables and running programs are still there at the next call. \
-Control comes back when the command ends, or earlier with a note in [brackets] when it runs long or asks for input. \
-Then call again: with `input` to type an answer, with no arguments to wait for more output, or with `reset` to end it. \
-Commands that run at the same time each need their own `session`. \
-For a command that takes minutes, start it in a session of its own, then run `$A0LITE wait <minutes> <that session>` in another \
-and end your turn: you are asked again when it is done, or after the minutes at the latest. \
-Search with `rg` where it exists. Read a file before you change it, and only the part you need of a long one. \
-A command that succeeded needs no second look: do not read back what you just wrote."""
 PARAMETERS = {
     "type": "object",
     "properties": {
-        "command": {"type": "string", "description": "Shell command or script to run, of any length."},
-        "input": {"type": "string", "description": "Text to type into the running program, Enter is added."},
-        "reset": {"type": "boolean", "description": "End the session and everything in it first."},
-        "session": {"type": "integer", "description": "Session number, 0 when left out. Another number is another shell."},
+        "command": {"type": "string", "description": "Shell command or script, any length"},
+        "input": {"type": "string", "description": "Text typed into running program, Enter added; \"\\n\" is Enter alone"},
+        "reset": {"type": "boolean", "description": "End session and all in it first"},
+        "session": {"type": "integer", "description": "Session number, default 0; other number is other shell"},
+        "background": {"type": "boolean", "description": "Start command and return at once"},
     },
 }
 
@@ -184,8 +178,8 @@ def syntax(call: Call) -> None:
     call.result = "".join(out)
 
 
-@tool("terminal", DESCRIPTION, PARAMETERS)
-async def terminal(command: str = "", input: str = "", reset: bool = False, session: int = 0) -> str | Result:
+@tool("terminal", config.prompt("terminal"), PARAMETERS)
+async def terminal(command: str = "", input: str = "", reset: bool = False, session: int = 0, background: bool = False) -> str | Result:
     shell = shells.get(session)
     if shell and (reset or shell.exited() is not None):
         shell.close()
@@ -193,32 +187,41 @@ async def terminal(command: str = "", input: str = "", reset: bool = False, sess
     if not shell:
         shell = shells[session] = Shell()
     async with shell.turn:
-        return await call(shell, command, input, reset)
+        return await call(shell, command, input, reset, background)
 
 
-async def call(shell: Shell, command: str, input: str, reset: bool) -> str | Result:
+async def call(shell: Shell, command: str, input: str, reset: bool, background: bool = False) -> str | Result:
     """One call in a shell that no other call is using."""
     if not shell.started:
         await follow(shell, "run")  # until its first prompt
         shell.started = True
     shell.absorb()  # a command left running may have ended since
+    if shell.busy and input:  # what runs is answered, whatever else the call names
+        command = ""
     if command and shell.busy:
-        return Result("[A command is still running in this session: wait for it by calling without arguments, or reset.]", False)
+        return Result("[A command is still running in this session: answer it with `input` alone, wait for it by calling without arguments, or reset.]", False)
     if command:
         shell.script.write_text(command + "\n", encoding="utf-8")
         shell.send(f". {shlex.quote(str(shell.script))}\n")  # typed as one short line, whatever the command holds
     elif input:
-        shell.send(input + "\n")
+        shell.send(input.removesuffix("\\n").removesuffix("\n") + "\n")  # "\n" is Enter alone, also when a model writes the two characters
     elif not shell.busy and not (shell.text + shell.pending).strip():  # output of a command that ended between calls is still handed over
         return "[The session was reset.]" if reset else "[Nothing is running in this session.]"
     shell.busy = shell.busy or bool(command or input)
+    shell.background = shell.background or bool(command and background)
     try:
+        if command and background:  # its output stays in the shell, for the message that comes when it ends
+            return await asyncio.wait_for(follow(shell, "run"), GRACE)
         return await follow(shell, "run" if command or input else "wait")
+    except TimeoutError:
+        return Result("[Running in the background. A message comes when it ends.]", None)
     except asyncio.CancelledError:  # the user interrupted the turn: Ctrl+C for what runs, and its output so far is kept
         shell.send("\x03")
         shell.absorb()
         text, shell.text, shell.pending = (shell.text + clean(shell.pending)).strip("\n"), "", ""
         raise asyncio.CancelledError(*[text] * bool(text)) from None
+    finally:  # what ended in a call was handed over there, and needs no message
+        shell.background = shell.background and shell.busy and shell.exited() is None
 
 
 @atexit.register

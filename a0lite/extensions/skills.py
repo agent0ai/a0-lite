@@ -59,8 +59,8 @@ def listing() -> str:
 def prompt(call: Call) -> None:
     if skills:
         intro = (
-            "Skills are instructions for specific tasks. When a task matches a description, read that SKILL.md"
-            " and follow it.\nEach line: path | name | description"
+            "Skills: instructions for specific tasks. Task matches a description: read that SKILL.md, follow it."
+            "\nEach line: path | name | description"
         )
         call.result["skills"] = f"{intro}\n\n{listing()}"
 

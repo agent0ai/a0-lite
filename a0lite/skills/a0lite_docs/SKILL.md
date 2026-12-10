@@ -1,6 +1,6 @@
 ---
 name: a0lite_docs
-description: How Agent Zero Lite itself works and how to control, configure and extend it from the inside. Its commands, showing yourself an image file, and where its documentation is. Read it before you change, configure or explain A0 Lite.
+description: How A0 Lite works; control, configure, extend it from inside; its commands, showing yourself an image file, its docs. Read before changing, configuring or explaining A0 Lite.
 ---
 
 # Agent Zero Lite from the inside
@@ -32,9 +32,10 @@ It runs inside this very session, which `$A0LITE_SESSION` names, and prints what
 | `reasoning`, `reasoning <level>` | How much the model thinks: the level that is set, or set it: `default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`. Not every model takes every level; a wrong one fails your next request, `default` takes it back |
 | `params`, `params <path>=<value> ...` | What the model is sent with every request, or set it, see "Model parameters" below |
 | `statusline <item> ...` | Show these status items in this order and turn the others off |
+| `verbosity`, `verbosity <mode>` | How much of your tool calls the user sees: `minimal` none, `compact` a mark each, `default` the command, `preview` also the first lines of output |
 | `stop`, `pause` | Interrupt your own turn now, or hold it once the running tools are done until the user lets it go on |
 | `goal`, `goal finish \| fail \| pause` | The goal you are working on, if any; end it as reached or unreachable, or hold it to ask the user something |
-| `wait <minutes> [terminal session ...]` | Have your next turn start by itself then, and end this one: for work that runs meanwhile. With the number of a terminal session that runs a long command, other than the one you call it from, the turn starts as soon as that command ended |
+| `wait <minutes>` | Have your next turn start by itself then, and end this one: for work that runs meanwhile. A background terminal tells you by itself when it ends |
 | `cwd`, `cwd <path>` | The working directory of the session, or move the session to another one: A0 Lite reloads there, this chat goes on, and you are told the instructions that apply in the new place |
 | `message [--queue] <text>` | Send a message into this conversation from outside, see "Messages from outside" below |
 | `sessions` | Ids of the running sessions |
@@ -64,7 +65,7 @@ $A0LITE params providers/openrouter/models/org/model-1.5/body/seed=7    # for an
 - The parameters of a model are merged over those of its provider. They are kept in `config.json` of the closest config root as `providers.<name>.body` and `providers.<name>.models.<model id>.body`.
 - Names are the provider's own, nothing is checked: how much a model reasons is set with `reasoning <level>`, which knows the field of each provider. A parameter the provider does not take fails your next request with its error; take it back then.
 
-The providers `anthropic` and `gemini` speak the APIs of Anthropic and Google themselves; every other one is reached over chat completions. The provider `codex` is a ChatGPT subscription: only the user can sign in, by choosing it in the `/provider` dialog.
+The providers `anthropic` and `gemini` speak the APIs of Anthropic and Google themselves; every other one is reached over chat completions, and so is any endpoint that `config.json` names: `"providers": {"mine": {"url": "https://host/v1"}}`, with its key in `MINE_API_KEY` of the `.env`, or `"key": ""` when it needs none. The provider `codex` is a ChatGPT subscription: only the user can sign in, by choosing it in the `/provider` dialog.
 
 ## Messages from outside
 
@@ -89,7 +90,7 @@ The paths are relative to the installation, the folder two levels above this fil
 | `core/AGENTS.md` | The kernel: the extension system (`@extensible`, `@before`, `@after`, `@wrap`), commands, text in and out |
 | `extensions/AGENTS.md` | Every bundled extension and the rules for writing one: input box and dialogs, chats, config, models, agent, tools, skills, sessions, compaction, the status line and how a plugin adds an item to it |
 | `plugins/AGENTS.md` | How a plugin is laid out, turned on and off, and installed |
-| `plugins/a0lite/AGENTS.md` | The bundled plugins: `acp`, `anthropic`, `codex`, `gemini`, `goal`, `transcript`, `image`, `update` |
+| `plugins/a0lite/AGENTS.md` | The bundled plugins: `acp`, `anthropic`, `codex`, `gemini`, `goal`, `transcript`, `image`, `update`, `tips` |
 | `prompts/` | The prompts that are sent: `system.md`, `compaction.md`, `tools.md`, `steer.md`; a plugin brings its own, as `goal` does |
 
 ## Changing A0 Lite
@@ -113,3 +114,18 @@ from core.commands import command
 def hello(args: str) -> None:
     ui.write(f"Hello {args or 'world'}")
 ```
+
+## Working on A0 Lite itself
+
+When the task is to change A0 Lite's own source, in a checkout of its repository, read that checkout's `AGENTS.md` first, its section "Developing A0 Lite" above all. In short:
+
+- Never try your change in the A0 Lite you run in, and not with its state: `~/.a0lite` holds the user's config, keys and chats.
+- Run the checkout as an instance of its own, from its folder:
+
+  ```sh
+  env -u A0LITE_SESSION A0LITE_HOME=$PWD/tmp/home uv run python -m a0lite <command>
+  ```
+
+  `A0LITE_HOME` gives it its own state folder. Without `env -u A0LITE_SESSION` the command would be sent to your own session and run by the installed code, not by the checkout.
+- `$A0LITE` is the installed A0 Lite: use it to control your session, never to test the checkout.
+- Run its tests with `uv run python -m unittest discover -t . tests`; they use a temporary home.
