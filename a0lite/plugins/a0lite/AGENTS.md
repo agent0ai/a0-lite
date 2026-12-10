@@ -14,7 +14,7 @@ The plugins A0 Lite ships with, under the author `a0lite`: features that work li
 | `gemini` | `gemini.py` | Gemini as a provider: the Gemini API of Google |
 | `goal` | `goal.py`, and `prompts/goal.md` | `/goal`: an objective the agent is asked about after every turn until it rests |
 | `transcript` | `transcript.py` | `/transcript`: the whole conversation with tool calls and results |
-| `image` | `image.py`, `refused.py` | `/image`: show the model an image file; images a model refuses are taken out of the conversation |
+| `image` | `image.py`, `refused.py`, and `prompts/image.md` | `/image`: show the model an image file; images a model refuses are taken out of the conversation |
 | `update` | `update.py` | `/update`: a newer A0 Lite is looked for in the background, offered at the next start and installed |
 | `tips` | `tips.py`, and `tips.txt` | `/tips`: a tip under the line of a running answer |
 
@@ -89,7 +89,7 @@ The plugins A0 Lite ships with, under the author `a0lite`: features that work li
 ### Image (`image/extensions/image.py`)
 
 - `image <path>` attaches an image file (the types of `paste.IMAGES`) for the model with `agent.attach`: a line of text naming the path, then the image. Typed by the user it goes with the next message; called by the agent from its shell it arrives behind the tool result. A relative path is relative to the working directory of the session, not of the shell that calls.
-- The `image` section of the system prompt (`agent.sections`) tells the model how to call it from its shell.
+- The `image` section of the system prompt (`agent.sections`) is `config.prompt("image")`: how the model calls it from its shell.
 
 ### Refused images (`image/extensions/refused.py`)
 

@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from core import paths, plugins
+from core import config, paths, plugins
 from core.extensions import Call, after, before, extensible
 
 from . import agent
@@ -58,11 +58,7 @@ def listing() -> str:
 @after("extensions.agent.sections")
 def prompt(call: Call) -> None:
     if skills:
-        intro = (
-            "Skills: instructions for specific tasks. Task matches a description: read that SKILL.md, follow it."
-            "\nEach line: path | name | description"
-        )
-        call.result["skills"] = f"{intro}\n\n{listing()}"
+        call.result["skills"] = config.prompt("skills").replace("{skills}", listing())
 
 
 @before("core.kernel.run")

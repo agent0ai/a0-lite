@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from core import ui
+from core import config, ui
 from core.commands import command
 from core.extensions import Call, after
 
@@ -21,4 +21,4 @@ def image(args: str) -> None:
 
 @after("extensions.agent.sections")
 def prompt(call: Call) -> None:
-    call.result["image"] = "See an image: `$A0LITE image <absolute path>`."
+    call.result["image"] = config.prompt("image")

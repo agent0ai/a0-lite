@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from core import paths
+from core import config, paths
 from core.extensions import Call, after, extensible
 
 
@@ -27,5 +27,4 @@ def text() -> str:
 @after("extensions.agent.sections")
 def prompt(call: Call) -> None:
     if found := text():
-        intro = "Instructions from AGENTS.md files that apply here. Follow them; later file overrides earlier."
-        call.result["context"] = f"{intro}\n\n{found}"
+        call.result["context"] = config.prompt("context").replace("{files}", found)

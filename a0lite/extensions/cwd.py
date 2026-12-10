@@ -4,6 +4,7 @@ import os
 import sys
 from pathlib import Path
 
+from core import config
 from core.commands import command
 from core.extensions import Call, after
 
@@ -13,7 +14,7 @@ from .statusline import Item
 
 @after("extensions.agent.sections", order=-1)  # ahead of what depends on it
 def prompt(call: Call) -> None:
-    call.result["cwd"] = f"Working directory, your shell starts here: {Path.cwd()}"
+    call.result["cwd"] = config.prompt("cwd").replace("{cwd}", str(Path.cwd()))
 
 
 @after("extensions.statusline.items", order=-5)

@@ -127,20 +127,20 @@ text = await run(Box(label="Chat name"))
 - Title and description come from the frontmatter keys `name` and `description`, read as `key: value` lines, not as full YAML; indented lines continue the value above them, so a description over several lines becomes one line. A description is cut to `DESCRIPTION` (500) characters. Without `name` the folder name is the title.
 - `skills` is filled once at boot (`core.kernel.run`) and not read again; `/reload` picks up changes.
 - `listing()` is the text for the system prompt, one skill per line: full path of the `SKILL.md`, title, description, separated by ` | `. The agent reads the file of a skill it wants to use.
-- The listing is the `skills` section of the system prompt (`agent.sections`), left out when there are no skills.
+- The `skills` section of the system prompt (`agent.sections`) is `config.prompt("skills")`, its `{skills}` replaced by the listing; left out when there are no skills.
 
 ### Context (`context.py`)
 
 - `files(cwd)` lists the AGENTS.md files that apply, closest first: for the working directory and each parent up to `/`, the one in the user's own root for the folder (`core.paths.personal`), then, where the user trusts the folder, the one in its `.a0lite` and the one in the folder itself. The global root's is the last. The installation's own AGENTS.md is not context.
-- `text()` joins their contents, the closest file last, each as `<file path="…">` … `</file>`. It is the `context` section of the system prompt (`agent.sections`), left out when there is no file.
+- `text()` joins their contents, the closest file last, each as `<file path="…">` … `</file>`. The `context` section of the system prompt (`agent.sections`) is `config.prompt("context")`, its `{files}` replaced by it; left out when there is no file.
 
 ### Date (`today.py`)
 
-- The `date` section of the system prompt names today's date, which a model does not know. A chat that runs past midnight is told the new one (`agent.renew`).
+- The `date` section of the system prompt is `config.prompt("date")`, its `{date}` replaced by today's date, which a model does not know. A chat that runs past midnight is told the new one (`agent.renew`).
 
 ### Working directory (`cwd.py`)
 
-- The `cwd` section of the system prompt tells the model, ahead of the other sections.
+- The `cwd` section of the system prompt is `config.prompt("cwd")`, its `{cwd}` replaced by the working directory, ahead of the other sections.
 - `/cwd` echoes the command above the absolute working directory, like `/context`. Outside the interactive session, it prints only the path. `cwd <path>` moves the session there: it changes the directory of the process and reloads (`commands.reload`), because config roots, extensions, skills and the shells of the terminal tool all belong to the directory. The chat goes on, and `agent.renew` tells the model what changed with the next message. A path that is no directory raises and nothing changes.
 
 ### Header (`header.py`)
@@ -181,7 +181,7 @@ text = await run(Box(label="Chat name"))
 
 ### Agent (`agent.py`)
 
-- `system_prompt()` returns what the model is told ahead of the conversation. Its base is `config.prompt("system")`; it says how the agent works and answers, in general terms; how a tool is used belongs in the tool's description, and anything long in a skill. Behind the base come the sections: `sections()` returns them by name, empty in `agent.py`; an extension adds its own with `@after("extensions.agent.sections")` and `call.result["name"] = text`, and `section(name, text)` wraps each as `<name>` … `</name>`; at equal order they follow load order. A section is what depends on where and how A0 Lite runs: `cwd`, `context`, `skills`.
+- `system_prompt()` returns what the model is told ahead of the conversation. Its base is `config.prompt("system")`; it says how the agent works and answers, in general terms; how a tool is used belongs in the tool's description, and anything long in a skill. Behind the base come the sections: `sections()` returns them by name, empty in `agent.py`; an extension adds its own with `@after("extensions.agent.sections")` and `call.result["name"] = text`, and `section(name, text)` wraps each as `<name>` … `</name>`; at equal order they follow load order. A section is what depends on where and how A0 Lite runs: `cwd`, `context`, `skills`. Its words are a prompt named after it, `prompts/<name>.md`, with a placeholder for what the extension fills in.
 - The system prompt is built with the first message of a chat (`opening()`) and kept as the first of `messages`, so it is saved and resumed with the chat. It is never rewritten in a conversation: what the provider cached of it stays valid. Only a compaction, which restarts the conversation, builds it anew.
 - What the model knows of the sections is noted in the chat as `meta["sections"]`, a checksum by name (`told`). Before every later message `renew()` compares them with the sections as they are now, and attaches each that differs as text for the model: `CHANGED` followed by the whole new section, or `GONE` for one that is no longer there. So a reload, a chat resumed in another directory, `/cwd` and an edited AGENTS.md all reach the model with the next message, once. A chat without the note, from before it existed, is told all sections once. Without a chat, as when input is piped, nothing is noted or told.
 - `turn(text)` answers a message; `core.kernel.message` calls it. It is the one place to hook a turn: a `@before` runs ahead of it, and an `@after` when it has ended, where `call.exception` says how: `None` when it ended well, a `CancelledError` when it was interrupted, or the error it failed with. `compact.py`, `steer.py`, `progress.py` and the `goal` plugin follow a turn this way.

@@ -62,7 +62,7 @@ Then run `a0`.
     <td valign="top"><h3>4 tools</h3><p>Read, bash, edit, write.</p></td>
   </tr>
   <tr>
-    <td valign="top"><h3>Every relevant function extensible</h3><p>164 functions that a few lines of Python can wrap, replace or run before and after, in the kernel, the extensions and every plugin.</p></td>
+    <td valign="top"><h3>Every relevant function extensible</h3><p>167 functions that a few lines of Python can wrap, replace or run before and after, in the kernel, the extensions and every plugin.</p></td>
     <td valign="top"><h3>Hooks</h3><p>TypeScript extensions listen to a fixed list of 22 lifecycle events.</p></td>
   </tr>
   <tr>
@@ -74,7 +74,7 @@ Then run `a0`.
     <td valign="top"><h3>108 external dependencies</h3><p>npm packages installed with it, 17 of them direct.</p></td>
   </tr>
   <tr>
-    <td valign="top"><h3>1,014 tokens</h3><p>Sent before your first word (system prompt, tools, skills...).</p></td>
+    <td valign="top"><h3>1,007 tokens</h3><p>Sent before your first word (system prompt, tools, skills...).</p></td>
     <td valign="top"><h3>1,557 tokens</h3><p>Sent before your first word (system prompt, tools, skills...).</p></td>
   </tr>
   <tr>
