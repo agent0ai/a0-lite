@@ -114,6 +114,29 @@ class ChatTest(unittest.TestCase):
         box.echo("/model gpt")
         self.assertEqual((box.typed.get(), screen.getvalue().count("/model")), ("", 1))
 
+    def test_a_window_with_a_new_size_gets_the_chat_drawn_again_once_it_rests(self):
+        import extensions.input as box
+
+        chat = self.chat
+        chat.new()
+        chat.events[:] = [{"kind": "in", "text": "question"}, {"kind": "out", "text": "answer\n"}]
+        screen = self.enterContext(mock.patch.object(box.ui, "terminal", io.StringIO()))
+        self.enterContext(mock.patch.object(os, "get_terminal_size", return_value=os.terminal_size((80, 24))))
+        box.resized()  # outside a session nothing is cleared: the scrollback is the user's shell
+        self.assertEqual(screen.getvalue(), "")
+        with mock.patch.object(sys, "stdout", chat.Recorder(box.Screen(), "out")):
+            box.resized()
+        self.assertRegex(screen.getvalue(), r"(?s)^\x1b\[2J\x1b\[3J.*question.*answer")
+
+        async def drag() -> None:
+            for _ in range(3):
+                box.resizing()
+            await asyncio.sleep(0.05)
+
+        with mock.patch.object(box, "SETTLE", 0.01), mock.patch.object(box, "resized") as resized:
+            asyncio.run(drag())
+        resized.assert_called_once_with()  # a drag is one resize
+
 
 class LauncherTest(unittest.TestCase):
     def test_shortest_name_that_leads_to_this_installation(self):

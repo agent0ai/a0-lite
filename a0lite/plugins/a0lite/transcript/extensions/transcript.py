@@ -85,6 +85,15 @@ def grow(call: Call) -> None:
         show("\n" + piece)
 
 
+@after("extensions.input.resized")
+def again(call: Call) -> None:
+    """A window with a new size gets the open transcript drawn again, in place of the chat."""
+    if viewing:
+        ui.clear()
+        show(text())
+        box.refresh()
+
+
 def leave(dialog: box.Box, key: str) -> bool:
     dialog.done = True
     return True

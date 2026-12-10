@@ -324,6 +324,9 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         shown = "User\nlist\n\nThinking\nwhich files?\n\nTool call: terminal\ncommand: ls\ninput: ^C\n\nTool result\na\nb^M^[[2J\\x9b\n\nAssistant\nTwo files."
         self.assertEqual(transcript.text(), shown)
         with mock.patch.object(transcript, "viewing", True), mock.patch.object(transcript, "show") as show:
+            with mock.patch.object(transcript.ui, "clear") as clear:
+                transcript.box.resized()  # a window with a new size gets the transcript again, not the chat
+            self.assertEqual((clear.call_count, show.call_args.args[0]), (1, shown))
             agent.keep({"role": "user", "content": "more"})  # an open transcript grows by what joins the conversation
             self.assertIsNone(transcript.box.show("a step of the turn\n"))  # and takes nothing else
         self.assertRegex(show.call_args.args[0], r"^\nUser \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\nmore$")  # with the time it was kept

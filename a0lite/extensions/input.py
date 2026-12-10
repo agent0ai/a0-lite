@@ -2,7 +2,9 @@
 
 Every row written holds only the text itself; the background comes from erase-to-end-of-line.
 A terminal re-wraps only rows wider than a narrowed window, and the width of every row drawn is
-remembered, so the box can be found again, erased and redrawn after any resize (see `erase`).
+remembered, so the box can be found again, erased and redrawn after a resize (see `erase`). Terminals
+that count an erased cell with a background as text re-wrap every row of the band: there the box is
+lost until the window rests and all is drawn again (see `resized`).
 """
 
 import asyncio
@@ -32,6 +34,7 @@ stale = 0  # rows on screen, from the cursor down, that hold an old drawing: `dr
 typed: ContextVar[str] = ContextVar("typed", default="")  # the command the box took, until it is echoed: kept by task, so only what it writes itself echoes it
 spaced = True  # whether the output ends with an empty line, so the next thing needs none before it
 saved = None  # the terminal settings to return to, while the keyboard is taken
+settling: asyncio.TimerHandle | None = None  # the wait for a window that changes size to rest
 pending, decode = "", codecs.getincrementaldecoder("utf-8")("ignore").decode  # keyboard input not yet complete
 
 COLORS = ui.COLORS
@@ -49,6 +52,7 @@ RESET, CLEAR_RIGHT, CLEAR_DOWN = "\x1b[0m", "\x1b[K", "\x1b[J"
 ENTER = "\x1b[?2004h\x1b[>4;1m\x1b[?25l"  # paste as one piece, report Shift+Enter, hide the real cursor
 LEAVE = "\x1b[?2004l\x1b[>4;0m\x1b[?25h"
 MENU_ROWS = 20  # at most; a low terminal shows fewer
+SETTLE = 0.1  # seconds a window keeps its size before it counts as resized: a drag is one resize
 
 # What terminals send, by key name. A "shift+" key moves like the key without it and extends the selection.
 KEYS = {
@@ -521,7 +525,7 @@ def open_box(box: Box) -> None:
         mode[1] |= termios.OPOST  # output keeps turning line breaks into new lines
         termios.tcsetattr(keyboard, termios.TCSANOW, mode)
         loop.add_reader(keyboard, on_input)
-        loop.add_signal_handler(signal.SIGWINCH, lambda: boxes and draw(boxes[-1]))
+        loop.add_signal_handler(signal.SIGWINCH, resizing)
         ui.terminal.reconfigure(line_buffering=False)  # an update reaches the screen whole, on flush, or the box flashes
         ui.terminal.write(ENTER)
         atexit.register(close)
@@ -579,6 +583,20 @@ def hints(box: Box) -> list[str]:
     if box.text:
         return ["↵ Send", "⇧↵ Line"]
     return ["/ Commands"]
+
+
+def resizing() -> None:
+    """The window changes size: `resized` runs once it has kept one for SETTLE seconds."""
+    global settling
+    if settling:
+        settling.cancel()
+    settling = asyncio.get_running_loop().call_later(SETTLE, resized)
+
+
+@extensible
+def resized() -> None:
+    """The window has a new size: the box is drawn for it. Whoever keeps what was written above it draws that again first."""
+    refresh()
 
 
 @extensible

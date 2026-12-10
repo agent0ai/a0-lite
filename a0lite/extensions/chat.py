@@ -154,6 +154,13 @@ def redraw(args: str = "") -> None:
         (box.echo if event["kind"] == "in" else box.show)(event["text"])
 
 
+@before("extensions.input.resized")
+def resized(call: Call) -> None:
+    """A terminal re-wraps what is on screen its own way, so a window with a new size gets the chat drawn again."""
+    if isinstance(sys.stdout, Recorder):
+        redraw()
+
+
 @command("resume", "Continue a saved chat: resume, or resume <id> [command to run in it]")
 async def resume(args: str) -> None:
     global resuming, first
