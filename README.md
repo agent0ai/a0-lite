@@ -62,12 +62,16 @@ Then run `a0`.
     <td valign="top"><h3>4 tools</h3><p>Read, bash, edit, write.</p></td>
   </tr>
   <tr>
-    <td valign="top"><h3>Every relevant function extensible</h3><p>167 functions that a few lines of Python can wrap, replace or run before and after, in the kernel, the extensions and every plugin.</p></td>
+    <td valign="top"><h3>Every relevant function extensible</h3><p>168 functions that a few lines of Python can wrap, replace or run before and after, in the kernel, the extensions and every plugin.</p></td>
     <td valign="top"><h3>Hooks</h3><p>TypeScript extensions listen to a fixed list of 22 lifecycle events.</p></td>
   </tr>
   <tr>
     <td valign="top"><h3>6k lines of Python</h3><p>Runtime: 157 MB of Python and uv.</p><p><sub>The project's own code only, without dependencies and tests.</sub></p></td>
     <td valign="top"><h3>133k lines of TypeScript</h3><p>Runtime: 275 MB of Node.js and npm packages.</p><p><sub>The project's own code only, without dependencies and tests.</sub></p></td>
+  </tr>
+  <tr>
+    <td valign="top"><h3>27 MiB of RAM</h3><p>Idle, waiting for your input.</p></td>
+    <td valign="top"><h3>118 MiB of RAM</h3><p>Idle, waiting for your input.</p></td>
   </tr>
   <tr>
     <td valign="top"><h3>0 external dependencies</h3><p>Zero exposure to supply chain attacks, zero dependency conflicts.</p></td>
@@ -82,8 +86,8 @@ Then run `a0`.
     <td valign="top"><h3>The baseline</h3><p>Pi 1.4.0.</p></td>
   </tr>
   <tr>
-    <td valign="top"><h3>92% of tasks done right</h3><p>7 runs in 211 touched something they should not have.</p></td>
-    <td valign="top"><h3>84% of tasks done right</h3><p>20 runs in 211 touched something they should not have.</p></td>
+    <td valign="top"><h3>Aced 92% of tasks</h3><p>7 out of 211 runs touched files outside scope.</p></td>
+    <td valign="top"><h3>Aced 84% of tasks</h3><p>20 out of 211 runs touched files outside scope.</p></td>
   </tr>
   <tr>
     <td valign="top"><p>The landing page A0 Lite built from one prompt.</p></td>

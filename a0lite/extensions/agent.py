@@ -172,6 +172,18 @@ async def turn(text: str) -> None:
         renew()
     if text or attachments:  # `/continue` says nothing
         keep({"role": "user", "content": take(content(text) if text else [])})
+    await work(respond)
+
+
+@extensible
+async def work(job, *args) -> None:
+    """The model works until `job(*args)` is done: the steps of a turn, a compaction. Whoever shows that extends it;
+    behind it `call.exception` says how the work ended, as behind `turn`."""
+    await job(*args)
+
+
+async def respond() -> None:
+    """Ask the model, run the tools it calls, and ask it again until it answers without calling one."""
     cuts = 0
     while True:  # until the model answers without calling a tool
         state("Thinking")

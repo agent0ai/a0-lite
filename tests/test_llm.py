@@ -594,6 +594,22 @@ class LlmTest(unittest.TestCase):
         self.assertEqual(sorted(file.name for file in chat.folder().glob("messages*")), ["messages.1.jsonl", "messages.jsonl"])
         self.assertEqual(len((chat.folder() / "messages.jsonl").read_text().splitlines()), 1)
 
+        import extensions.llm as llm
+
+        told, written = [], []  # a compaction is work of the model: it says so, and whoever shows a turn shows it
+        extensions.before("core.ui.write")(lambda call: setattr(call, "result", written.append(call.args[0])))
+        extensions.before("extensions.agent.work")(lambda call: told.append("began"))
+        extensions.after("extensions.agent.state")(lambda call: told.append(call.args[0]))
+        extensions.after("extensions.agent.count")(lambda call: told.append(call.args[0]))
+        extensions.after("extensions.agent.work")(lambda call: told.append(call.exception))
+        llm.usage = {"prompt_tokens": 7}
+        with mock.patch.object(llm, "complete", mock.AsyncMock(return_value={"content": "the summary"})):
+            asyncio.run(compact.compact())
+        self.assertEqual(told, ["began", "Compacting", {"prompt_tokens": 7}, None])
+        self.assertEqual([message["role"] for message in agent.messages], ["system", "user"])
+        self.assertTrue(agent.messages[1]["content"].endswith("the summary"))
+        self.assertRegex("".join(written[-2:]), r"^Context compacted \d+k to \d+k tokens\n✔ Done .* ↻1 ↑7 ↓0$")  # with the line of a response
+
 
 if __name__ == "__main__":
     unittest.main()

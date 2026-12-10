@@ -103,6 +103,13 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((set(doing), bool(doing.clear())), ({"Writing"}, False))  # a call that arrives is written, as a reply is
             turn = "\n".join(text for (text,) in self.written).replace(ui.CUT, "✂")  # replies and steps as they come, then the line
             self.assertRegex(turn, rf"^\n?(On it\.\n\n)?⬢ hi✂\n\nit said [^✔]*\n\n✔ Done \d\d:\d\d {model} 0s ↻2$")
+        import extensions.compact as compact
+
+        self.config.save({"context": {"compact": 1}})  # reached at once: compacted behind a step with tool calls and behind a reply
+        with mock.patch.object(compact, "compact", mock.AsyncMock()) as compacted:  # the model is told to go on where it was at work
+            joined = await self.agent.more(True), await self.agent.more(False)
+        self.assertEqual((compacted.await_count, joined), (2, ([config.prompt("compaction-continue")], [])))
+        self.config.save({"context": {"compact": 150_000}})
         self.agent.messages.clear()
         self.written.clear()
         replies = [ConnectionResetError("reset"), {"role": "assistant", "content": "Whole."}]

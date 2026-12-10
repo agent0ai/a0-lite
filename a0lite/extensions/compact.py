@@ -49,15 +49,20 @@ def short(tokens: int) -> str:
 @extensible
 async def compact(instructions: str = "") -> None:
     """Replace the conversation by a summary of it that the model writes; a system prompt at its start stays."""
+    await agent.work(summarize, instructions)
+
+
+async def summarize(instructions: str) -> None:
     global counted
     was = size()
-    ui.write("Compacting the conversation")
+    agent.state("Compacting")
     ask = {"role": "user", "content": f"{prompt()}\n\n{instructions}".strip()}
     summary = await llm.complete([*agent.messages, ask], lambda text: None)
+    agent.count(llm.usage)
     start = [agent.opening()] if agent.messages[0]["role"] == "system" else []  # the system prompt as things are now
-    agent.restart([*start, {"role": "user", "content": "Summary of our conversation so far:\n\n" + summary["content"]}])
+    agent.restart([*start, {"role": "user", "content": config.prompt("compaction-summary").replace("{summary}", summary["content"])}])
     counted = (0, 0)
-    ui.write(f"Compacted {short(was)} to {short(size())} tokens")
+    ui.write(f"Context compacted {short(was)} to {short(size())} tokens")
 
 
 @before("core.kernel.message")
@@ -70,10 +75,14 @@ async def fit(call: Call) -> None:
         raise RuntimeError(f"The message does not fit the context limit of {short(limit)} tokens. See /context.")
 
 
-@after("extensions.agent.turn")
-async def replied(call: Call) -> None:
-    if call.exception is None and size() >= limits()["compact"]:
+@after("extensions.agent.more", order=-1)  # ahead of the messages that join there: they follow the summary
+async def grown(call: Call) -> None:
+    """Behind every step of a turn, its tools done: a conversation that has reached `compact` is compacted.
+
+    Behind a step that called tools the model was at work: `prompts/compaction-continue.md` joins the turn and tells it to go on."""
+    if size() >= limits()["compact"]:
         await compact()
+        call.result += [config.prompt("compaction-continue")] * call.args[0]
 
 
 @after("extensions.agent.keep")

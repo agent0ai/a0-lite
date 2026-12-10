@@ -91,7 +91,7 @@ The paths are relative to the installation, the folder two levels above this fil
 | `extensions/AGENTS.md` | Every bundled extension and the rules for writing one: input box and dialogs, chats, config, models, agent, tools, skills, sessions, compaction, the status line and how a plugin adds an item to it |
 | `plugins/AGENTS.md` | How a plugin is laid out, turned on and off, and installed |
 | `plugins/a0lite/AGENTS.md` | The bundled plugins: `acp`, `anthropic`, `codex`, `gemini`, `goal`, `transcript`, `image`, `update`, `tips` |
-| `prompts/` | The prompts that are sent: `system.md`, `compaction.md`, `tools.md`, `steer.md`; a plugin brings its own, as `goal` does |
+| `prompts/` | The prompts that are sent: `system.md`, the sections of the system prompt, `compaction.md` and what follows a compaction, `tools.md`, `steer.md`; a plugin brings its own, as `goal` does |
 
 ## Changing A0 Lite
 

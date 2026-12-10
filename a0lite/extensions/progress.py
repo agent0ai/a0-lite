@@ -1,4 +1,4 @@
-"""Progress: a turn of the agent, written as it happens, over one line that says where the turn stands.
+"""Progress: the work of the model, written as it happens, over one line that says where it stands.
 
 A reply of the model goes into the scrollback line by line as it arrives, a row per tool call when
 the call ends, or as much of a call as `/verbosity` asks for. What is not whole yet, the last line of a reply or a step that runs, changes above the
@@ -52,6 +52,7 @@ started = 0.0
 held = 0.0  # when the response came to stand still, as paused: that time is not counted
 tokens = [0, 0, 0]  # in this response: requests to the model, tokens sent, tokens received
 ticker: asyncio.Task | None = None
+works = 0  # of the model that run, one inside the other: the outermost is the response
 
 
 def short(count: int) -> str:
@@ -358,13 +359,20 @@ def end(outcome: str = "Done") -> None:
     put([line(outcome, final=True)], "other")
 
 
-@before("extensions.agent.turn", order=1000)  # behind all that may refuse the turn
+@before("extensions.agent.work")
 def began(call: Call) -> None:
-    begin()
+    global works
+    works += 1
+    if works == 1:
+        begin()
 
 
-@after("extensions.agent.turn", order=-1)  # ahead of what writes behind the response
+@after("extensions.agent.work")
 def ended(call: Call) -> None:
+    global works
+    works -= 1
+    if works:
+        return
     failed = "Interrupted" if isinstance(call.exception, asyncio.CancelledError) else "Failed"
     end(failed if call.exception else "Done")
 
