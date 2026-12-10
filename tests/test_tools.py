@@ -237,8 +237,8 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         progress.begin()
         progress.state("Thinking")
         progress.say("Looking.")
-        step = self.tools.start("a\n  long " + "x" * 80)
-        self.assertEqual(step.text, "a long " + "x" * 80)
+        step = self.tools.start("a\n  long \x03\u200b" + "x" * 80)
+        self.assertEqual(step.text, "a long ^C" + "x" * 80)  # one line, a control character as its key
         step.began -= 75  # a slow step shows its time, which takes room from the text
         progress.count({"prompt_tokens": 2300, "completion_tokens": 40})
         self.tools.finish(step, False)
@@ -251,7 +251,7 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         progress.end("Interrupted")
         written = "\n".join(text for text, *_ in self.written[-5:])
         code = r"One\n\n  code\n  ?\n  \| a \| b \|\n  more"
-        self.assertRegex(written, rf"^Looking\.\n\n⬢ a long x+…  1m 15s\n\n{code}\n\na +b\n━+ +━+\n1 *\n\n■ Interrupted \d\d:\d\d 0s ↻1 ↑2k ↓40$")
+        self.assertRegex(written, rf"^Looking\.\n\n⬢ a long \^Cx+…  1m 15s\n\n{code}\n\na +b\n━+ +━+\n1 *\n\n■ Interrupted \d\d:\d\d 0s ↻1 ↑2k ↓40$")
         self.assertEqual((progress.rows(), progress.steps), ([], []))
         progress.stream("Whole.\n\n")
         progress.flow()
@@ -311,20 +311,20 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         import extensions.agent as agent
         import plugins.a0lite.transcript.extensions.transcript as transcript
 
-        call = {"id": "c1", "type": "function", "function": {"name": "terminal", "arguments": '{"command": "ls"}'}}
+        call = {"id": "c1", "type": "function", "function": {"name": "terminal", "arguments": '{"command": "ls", "input": "\\u0003"}'}}
         agent.messages[:] = [
             {"role": "system", "content": "hidden"},
             {"role": "user", "content": "list"},
             {"role": "assistant", "content": "", "tool_calls": [call]},
-            {"role": "tool", "tool_call_id": "c1", "content": "a\nb"},
+            {"role": "tool", "tool_call_id": "c1", "content": "a\nb\r\x1b[2J\x9b"},
             {"role": "assistant", "content": "Two files."},
-        ]
-        shown = "User\nlist\n\nTool call: terminal\ncommand: ls\n\nTool result\na\nb\n\nAssistant\nTwo files."
+        ]  # control characters are written as text, whatever the model and its tools gave
+        shown = "User\nlist\n\nTool call: terminal\ncommand: ls\ninput: ^C\n\nTool result\na\nb^M^[[2J\\x9b\n\nAssistant\nTwo files."
         self.assertEqual(transcript.text(), shown)
         with mock.patch.object(transcript, "viewing", True), mock.patch.object(transcript, "show") as show:
             agent.keep({"role": "user", "content": "more"})  # an open transcript grows by what joins the conversation
             self.assertIsNone(transcript.box.show("a step of the turn\n"))  # and takes nothing else
-        show.assert_called_once_with("\nUser\nmore")
+        self.assertRegex(show.call_args.args[0], r"^\nUser \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\nmore$")  # with the time it was kept
         agent.messages.clear()
 
     async def test_goal_is_set_rested_and_cleared_by_one_command(self):

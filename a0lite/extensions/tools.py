@@ -9,6 +9,9 @@ from typing import Any, Awaitable, Callable
 from core.extensions import after, extensible
 
 LIMIT = 20_000  # characters of a result the model gets; of more, the start and the end
+CONTROL = {  # control characters as text, all but tab and line break: Ctrl+C as ^C, those beyond ASCII as \x9b
+    code: f"^{chr(code ^ 64)}" if code < 128 else f"\\x{code:x}" for code in (*range(32), *range(127, 160)) if code not in (9, 10)
+}
 INTERRUPTED = "[Interrupted by the user]"  # ends the result of a call that was cut off, behind what it had so far
 
 
@@ -89,8 +92,9 @@ def group(count: int) -> None:
 
 @extensible
 def start(text: str, tool: str = "") -> Step:
-    """A step of that tool begins. Its text is one line: control characters dropped, white space collapsed."""
-    return Step(" ".join("".join(char for char in text if char.isprintable() or char.isspace()).split()), tool)
+    """A step of that tool begins. Its text is one line: control characters as `^C`, white space collapsed."""
+    text = " ".join(text.split()).translate(CONTROL)
+    return Step("".join(char for char in text if char.isprintable()), tool)
 
 
 @extensible

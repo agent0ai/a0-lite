@@ -129,6 +129,9 @@ Binding for every change. Update this list as the project learns; never weaken i
 | `install.sh` | Installer, also what an update runs |
 | `release.json` | What a release tells installations that look for updates, beside its version: `notice`, a text shown before updating to it |
 | `.github/workflows/release.yml` | Makes the release `v<version>` from a push to `main` whose version has no tag yet |
+| `.github/FUNDING.yml` | The sponsor button on GitHub: the organization `agent0ai` |
+| `LICENSE` | MIT, as Agent Zero's |
+| `CONTRIBUTING.md` | No outside contributions: pull requests only for critical security vulnerabilities |
 | `pyproject.toml`, `uv.lock` | The uv project and the package `a0lite` for PyPI, built with hatchling, which reads the version from `core/__init__.py`. Installed from there it brings the commands `a0lite` and `a0`; unlike the installer, pip gives it `a0` also where another tool had the name. Python 3.12 or newer |
 
 ### Config hierarchy
@@ -204,4 +207,4 @@ env -u A0LITE_SESSION A0LITE_HOME=$PWD/tmp/home uv run python -m a0lite [command
 | [a0lite/plugins/AGENTS.md](a0lite/plugins/AGENTS.md) | Plugin layout and rules, and the bundled plugins |
 | [tests/AGENTS.md](tests/AGENTS.md) | Tests |
 
-Root-owned files: `a0lite/__main__.py`, `a0lite/config.json`, `install.sh`, `release.json`, `.github/workflows/release.yml`, `pyproject.toml`, `uv.lock`, `README.md`, `assets/`, `.gitignore`.
+Root-owned files: `a0lite/__main__.py`, `a0lite/config.json`, `install.sh`, `release.json`, `.github/workflows/release.yml`, `.github/FUNDING.yml`, `pyproject.toml`, `uv.lock`, `README.md`, `LICENSE`, `CONTRIBUTING.md`, `assets/`, `.gitignore`.
