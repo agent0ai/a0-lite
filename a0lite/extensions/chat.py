@@ -9,6 +9,7 @@ import asyncio
 import atexit
 import json
 import secrets
+import shutil
 import string
 import sys
 import time
@@ -118,6 +119,23 @@ def chats() -> list[tuple[str, float, str]]:
         message = next((text for text in reversed(inputs) if not text.startswith("/")), "")
         found.append((log.parent.name, log.stat().st_mtime, message))
     return sorted(found, key=lambda chat: -chat[1])
+
+
+@extensible
+def old(days: int) -> list[Path]:
+    """The folders of the chats nothing was written to for this many days, without the chat that is open here."""
+    before = time.time() - days * 86400
+    folders = [folder for folder in (paths.HOME / "chats").glob("*") if folder.is_dir() and folder.name != meta.get("id")]
+    return [folder for folder in folders if max(file.stat().st_mtime for file in (folder, *folder.iterdir())) < before]
+
+
+@after("extensions.commands.cleanup")
+def cleanup(call: Call) -> None:
+    """A cleanup deletes the old chats, each with all its folder holds."""
+    found = old(call.args[0])
+    for folder in found:
+        shutil.rmtree(folder)
+    ui.write(f"Chats deleted: {len(found)}")
 
 
 @extensible

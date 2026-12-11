@@ -57,6 +57,41 @@ class ChatTest(unittest.TestCase):
             ids.append(chat.meta["id"])
         self.assertEqual(chat.chats(), [(ids[1], 2000, ""), (ids[0], 1000, "first")])
 
+    def test_cleanup_asks_and_deletes_the_chats_nothing_was_written_to_for_the_days_given(self):
+        import extensions.input as box
+        import extensions.session as session
+
+        chat, folders = self.chat, []
+        for days in (40, 20, 10, 0):
+            chat.new()
+            chat.save()
+            (chat.folder() / "uploads").mkdir()
+            for file in (*chat.folder().iterdir(), chat.folder()):
+                os.utime(file, (file.stat().st_mtime - days * 86400,) * 2)
+            folders.append(chat.folder())
+        chat.new()
+        chat.save()  # the open chat stays however old it is
+        os.utime(chat.folder() / "scrollback.jsonl", (0, 0))
+        asked = mock.AsyncMock(side_effect=["cancel", "delete"])
+        with (
+            mock.patch.object(box, "asking", lambda: True),
+            mock.patch.object(box, "run", asked),
+            mock.patch.object(session, "running", lambda id: id == folders[1].name),  # open in another session
+            mock.patch("sys.stdout", io.StringIO()) as out,
+        ):
+            asyncio.run(commands.run("/cleanup 15"))
+            self.assertEqual([folder.exists() for folder in folders], [True] * 4)
+            asyncio.run(commands.run("/cleanup 15"))
+            self.assertEqual([folder.exists() for folder in folders], [False, True, True, True])
+            self.assertIn("older than 15 days", asked.call_args.args[0].label)
+            box.asking = lambda: False  # nobody to ask: it runs
+            asyncio.run(commands.run("cleanup"))
+            self.assertEqual([folder.exists() for folder in folders], [False, True, False, True])
+            self.assertEqual(out.getvalue(), "Chats deleted: 1\nChats deleted: 1\n")
+        self.assertTrue(chat.folder().exists())
+        with self.assertRaises(ValueError):
+            asyncio.run(commands.run("cleanup soon"))
+
     def test_cwd_echoes_only_in_the_session(self):
         chat = self.chat
         chat.new()

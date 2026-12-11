@@ -440,34 +440,43 @@ class LlmTest(unittest.TestCase):
         import extensions.input as box
         import extensions.paste as paste
 
-        image = self.home / "shot one.png"
-        image.write_bytes(b"\x89PNG")
-        other = self.home / "two.png"
-        other.write_bytes(b"\x89PNG2")
+        import extensions.chat as chat
+
+        chat.new()
+        shot = self.home / "shot.png"
+        shot.write_bytes(b"\x89PNG")
+        self.enterContext(mock.patch.object(paste.sys, "platform", "linux"))
+        self.enterContext(mock.patch.object(paste, "CLIPBOARD", [["cat", str(shot)]]))
         field = box.Box()
-        for text in ("see ", "x" * 3000, " and ", str(image).replace(" ", "\\ "), " now"):
+        for text in ("see ", "x" * 3000, " and ", str(shot)):  # the path of an image stays text
             box.insert(field, text)
-        self.assertEqual(field.text, "see [Pasted 2kb] and [Image] now")
-        self.assertEqual(len(agent.content("[Image] and again [Image]")), 2)  # the text and the image, once
-        text, picture = agent.content(field.text)
-        self.assertEqual(text, {"type": "text", "text": f"see {'x' * 3000} and [Image] now"})
-        self.assertEqual(picture["image_url"]["url"], "data:image/png;base64,iVBORw==")
+        box.press(field, "paste")
+        box.insert(field, " now")
+        self.assertEqual(field.text, f"see [Pasted 2kb] and {shot}[Image] now")
+        file = chat.folder() / "uploads" / "1.png"
+        self.assertEqual(file.read_bytes(), b"\x89PNG")
+        picture = {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw=="}}
+        marked = {"type": "text", "text": f"[Image {file}]"}
+        again = {"type": "text", "text": f" and again [Image {file}]"}
+        self.assertEqual(agent.content("[Image] and again [Image]"), [marked, picture, again])  # behind its marker, once
+        text = {"type": "text", "text": f"see {'x' * 3000} and {shot}[Image {file}]"}
+        self.assertEqual(agent.content(field.text), [text, picture, {"type": "text", "text": " now"}])
         field.cursor = field.text.index(" and")
         box.press(field, "backspace")
-        self.assertEqual(field.text, "see  and [Image] now")
+        self.assertEqual(field.text, f"see  and {shot}[Image] now")
         field.cursor = field.text.index("[Image")
         box.press(field, "delete")
-        self.assertEqual(field.text, "see  and  now")
-        self.enterContext(mock.patch.object(paste.sys, "platform", "linux"))
-        self.enterContext(mock.patch.object(paste, "CLIPBOARD", [["cat", str(other)]]))
+        self.assertEqual(field.text, f"see  and {shot} now")
         box.press(field, "paste")
-        self.assertEqual(field.text, "see  and [Image #2] now")
+        self.assertEqual(field.text, f"see  and {shot}[Image #2] now")
         self.assertEqual([paste.mark("x" * 3000), paste.mark("y" * 3000)], ["[Pasted 2kb]", "[Pasted 2kb #2]"])
 
     def test_terminal_paste_uses_clipboard_for_empty_paste_or_ctrl_v(self):
         import extensions.input as box
+        import extensions.chat as chat
         import extensions.paste as paste
 
+        chat.new()
         field = box.Box()
         png = b"\x89PNG"
         start, end = b"\x1b[200~", b"\x1b[201~"
@@ -489,9 +498,9 @@ class LlmTest(unittest.TestCase):
             receive(end)
             self.assertEqual(field.text, "hello[Image]")
             receive(b"\x16")
-            self.assertEqual(field.text, "hello[Image][Image]")
+            self.assertEqual(field.text, "hello[Image][Image #2]")
             receive(start + end)
-            self.assertEqual(field.text, "hello[Image][Image]")
+            self.assertEqual(field.text, "hello[Image][Image #2]")
             self.assertEqual(clipboard.call_count, 3)
 
             clipboard.reset_mock()

@@ -9,6 +9,7 @@ from core.commands import command, list_commands
 from core.extensions import Call, after, extensible
 
 from . import agent, header
+from . import input as box
 
 
 @after("core.commands.list_commands", order=1000)  # behind all that add theirs
@@ -38,6 +39,22 @@ def init(args: str) -> None:
         paths.set_trust(Path.cwd(), True)  # the user's own folder needs no question
     rows = [f"Directory specific configuration initialized for {Path.cwd()}.", f"Config files stored in {root}", "Current configs hierarchy:"]
     agent.note(f"/init {args}".strip(), "\n".join(rows + [f" - {row}" for row in header.hierarchy()]))
+
+
+@command("cleanup", "Delete old A0 Lite files such as chats: cleanup <days>, 7 by default")
+async def tidy(args: str) -> None:
+    if args and not args.isdigit():
+        raise ValueError("It is cleanup, or cleanup <days>")
+    days = int(args or 7)
+    label = f"Delete A0 Lite files older than {days} days? This does not mean projects or other files created by the agent, only history, caches etc."
+    if not box.asking() or await box.run(box.Box(label=label, choices=[("delete", ""), ("cancel", "")])) == "delete":
+        cleanup(days)
+
+
+@extensible
+def cleanup(days: int) -> None:
+    """Delete what A0 Lite keeps and nobody used for this many days. Empty: whoever keeps files deletes
+    its own in an `@after`, and says what it deleted."""
 
 
 @command("clear", "Clear the screen and start a new chat", "new")

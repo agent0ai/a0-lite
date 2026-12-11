@@ -1,7 +1,7 @@
 """Pastes: long text and images enter the input as short markers, and reach the model in full.
 
-`[Pasted 12kb]` stands for pasted text, `[Image]` for an image from the clipboard or an image file
-pasted or dropped into the terminal. A marker is deleted as one piece.
+`[Pasted 12kb]` stands for pasted text, `[Image]` for an image from the clipboard, which is kept as a
+file of the chat. A marker is deleted as one piece.
 """
 
 import base64
@@ -13,11 +13,11 @@ from pathlib import Path
 
 from core.extensions import Call, after, before, extensible
 
+from . import chat
 from . import input as box
 
 MARK = re.compile(r"\[(?:Pasted \d+kb|Image)(?: #\d+)?\]")
 LONG = (1000, 10)  # pasted text with more characters or more lines than this is collapsed
-IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 CLIPBOARD = [  # commands that write the image in the clipboard to stdout as PNG; the first that does is used
     ["wl-paste", "--type", "image/png"],
     ["xclip", "-selection", "clipboard", "-target", "image/png", "-out"],
@@ -30,13 +30,13 @@ on run argv
     close access output
 end run
 """
-pastes: dict[str, str | tuple[str, bytes]] = {}  # marker -> the pasted text, or the media type and bytes of an image
+pastes: dict[str, str | Path] = {}  # marker -> the pasted text, or the file of an image
 
 box.KEYS["\x16"] = "paste"  # Ctrl+V
 box.KEYS["\x1b[200~\x1b[201~"] = "paste"  # a terminal paste that carries no text
 
 
-def mark(paste: str | tuple[str, bytes]) -> str:
+def mark(paste: str | Path) -> str:
     """Keep a paste and return the marker that stands for it, numbered from the second of its kind on:
     every further image, and every further text of the same size."""
     label = f"Pasted {max(1, len(paste.encode()) // 1024)}kb" if isinstance(paste, str) else "Image"
@@ -77,16 +77,21 @@ def clipboard_image() -> bytes | None:
     return None
 
 
+@extensible
+def upload(image: bytes) -> Path:
+    """Keep a pasted image as a file in `uploads` of the chat's folder, where the agent finds it."""
+    folder = chat.folder() / "uploads"
+    folder.mkdir(parents=True, exist_ok=True)
+    file = folder / f"{len(list(folder.iterdir())) + 1}.png"
+    file.write_bytes(image)
+    return file
+
+
 @before("extensions.input.insert")
 def collapse(call: Call) -> None:
-    """Pasted text that is long, or the path of an image file, goes in as a marker."""
+    """Pasted text that is long goes in as a marker."""
     target, text = call.args
-    if target.label:  # dialogs take what is pasted as it is
-        return
-    path = Path(text.strip().strip("\"'").replace("\\ ", " ")) if len(text) < LONG[0] else Path()
-    if path.suffix.lower() in IMAGES and path.is_file():
-        call.args = (target, mark((IMAGES[path.suffix.lower()], path.read_bytes())))
-    elif len(text) > LONG[0] or text.count("\n") > LONG[1]:
+    if not target.label and (len(text) > LONG[0] or text.count("\n") > LONG[1]):  # dialogs take what is pasted as it is
         call.args = (target, mark(text))
 
 
@@ -94,7 +99,7 @@ def collapse(call: Call) -> None:
 def image(target: box.Box, key: str) -> bool:
     """Take an image from the clipboard in the session input."""
     if not target.label and (found := clipboard_image()):
-        box.insert(target, mark(("image/png", found)))
+        box.insert(target, mark(upload(found)))
     return True
 
 
@@ -111,15 +116,19 @@ def remove(target: box.Box, key: str) -> bool:
 
 @after("extensions.agent.content")
 def expand(call: Call) -> None:
-    """The model gets pasted text in place of its marker, and each image once, as a part behind the text."""
-    images = {}
-
-    def full(found: re.Match) -> str:
-        paste = pastes.get(found[0], found[0])
+    """The model gets pasted text in place of its marker, and for an image the marker with its file,
+    `[Image <path>]`, and the image right behind it, once."""
+    parts, sent = [""], set()
+    for piece in re.split(f"({MARK.pattern})", call.result):
+        paste = pastes.get(piece, piece)
         if isinstance(paste, str):
-            return paste
-        images[found[0]] = picture(*paste)
-        return found[0]
-
-    text = MARK.sub(full, call.result)
-    call.result = [{"type": "text", "text": text}, *images.values()] if images else text
+            parts[-1] += paste
+            continue
+        parts[-1] += f"[Image {paste}]"
+        if paste not in sent:
+            sent.add(paste)
+            parts += [picture("image/png", paste.read_bytes()), ""]
+    if len(parts) > 1:
+        call.result = [part if isinstance(part, dict) else {"type": "text", "text": part} for part in parts if part]
+    else:
+        call.result = parts[0]

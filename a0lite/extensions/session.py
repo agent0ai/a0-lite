@@ -49,6 +49,12 @@ def running(id: str) -> bool:
             return False
 
 
+@after("extensions.chat.old")
+def kept(call: Call) -> None:
+    """A chat that is open in a running session is not old, however long nothing was written to it."""
+    call.result = [folder for folder in call.result if not running(folder.name)]
+
+
 @extensible
 async def receive(message: dict, reply: Callable[[dict], None]) -> None:
     """One message from outside. Here `{"command": line}`: it runs, and what it wrote goes back with its exit code.

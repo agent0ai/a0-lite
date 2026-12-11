@@ -88,12 +88,12 @@ The plugins A0 Lite ships with, under the author `a0lite`: features that work li
 
 ### Image (`image/extensions/image.py`)
 
-- `image <path>` attaches an image file (the types of `paste.IMAGES`) for the model with `agent.attach`: a line of text naming the path, then the image. Typed by the user it goes with the next message; called by the agent from its shell it arrives behind the tool result. A relative path is relative to the working directory of the session, not of the shell that calls.
+- `image <path>` attaches an image file (the types of `IMAGES`: png, jpg, jpeg, gif, webp) for the model with `agent.attach`: a line of text naming the path, then the image. Typed by the user it goes with the next message; called by the agent from its shell it arrives behind the tool result. A relative path is relative to the working directory of the session, not of the shell that calls.
 - The `image` section of the system prompt (`agent.sections`) is `config.prompt("image")`: how the model calls it from its shell.
 
 ### Refused images (`image/extensions/refused.py`)
 
-- A model that takes no images, or only a few, refuses every request of a conversation that holds one too many, so the conversation would be stuck from that image on, however it got there: pasted, dropped, or attached with `image`. `recover` (`@after` of `llm.complete`, ahead of the other extensions behind it) gets such a conversation going again.
+- A model that takes no images, or only a few, refuses every request of a conversation that holds one too many, so the conversation would be stuck from that image on, however it got there: pasted or attached with `image`. `recover` (`@after` of `llm.complete`, ahead of the other extensions behind it) gets such a conversation going again.
 - It acts on a request that failed because the provider turned it down (`refusal`: a `RuntimeError` that is not `llm.Unavailable`) while its messages hold images. It takes out the images of the messages since the model's last reply and sends the request again with `call.func`; when that is refused too, it takes out the older ones as well and sends it once more. The newer ones go first because that leaves the conversation as the provider has cached it, and is all a model needs that only had one image too many.
 - Each image is replaced where it was by the text `REMOVED`, which tells the model that the image is gone and that it should load no more. Nothing else is added to the conversation.
 - When the request is answered, the user reads how many messages lost their images, and a chat that is on disk gets the conversation without them (`agent.restart`, which keeps the file with them beside it as `messages.<n>.jsonl`).
