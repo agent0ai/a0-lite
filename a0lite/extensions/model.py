@@ -11,6 +11,8 @@ from . import agent, llm
 from .input import Box, asking, draw, run
 from .statusline import Item
 
+TYPED = "Not listed, use as typed"  # the description of the id as typed in the model dialog
+
 
 def choice(label: str, choices: list[tuple[str, str]], current: str | None) -> Box:
     """A dialog over choices in alphabetical order that opens with the current one highlighted."""
@@ -46,7 +48,7 @@ async def choose_provider() -> str | None:
 @extensible
 async def choose_model(provider: llm.Provider) -> str | None:
     """Ask for one of the provider's models; its id, or None when left."""
-    box = Box(label=f"Model from {provider.title}", choices=[], note="Loading models...")
+    box = Box(label=f"Model from {provider.title}", choices=[], note="Loading models...", _extras={"model.typed": True})
 
     async def fill() -> None:  # the dialog is open while the list is fetched
         try:
@@ -62,6 +64,14 @@ async def choose_model(provider: llm.Provider) -> str | None:
         return await run(box)
     finally:
         filling.cancel()
+
+
+@after("extensions.input.completions")
+def typed(call: Call) -> None:
+    """The model dialog also offers the id as typed: a provider may serve a model it does not list."""
+    box, id = call.args[0], call.args[0].text.strip()
+    if box._extras.get("model.typed") and id and id not in (text for text, _ in box.choices):
+        call.result = [*call.result, (id, TYPED)]
 
 
 @command("provider", "Choose the provider: provider, or provider <name>")

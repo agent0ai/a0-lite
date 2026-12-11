@@ -109,7 +109,7 @@ async def transcript(args: str = "") -> None:
     ui.clear()
     show(shown)
     try:
-        await box.run(box.Box(label="Transcript · any key returns to the chat", on_key=leave))
+        await box.run(box.Box(label="Press any key to exit", keys_only=True, on_key=leave))
     finally:
         viewing = False
     chat.redraw()

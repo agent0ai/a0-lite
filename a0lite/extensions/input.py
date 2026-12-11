@@ -96,6 +96,7 @@ class Box:
     choices: list[tuple[str, str]] | None = None  # (text, description) entries to pick one from
     note: str = ""  # shown where the menu goes while it has no entries, such as "Loading..."
     secret: bool = False  # show dots in place of the text
+    keys_only: bool = False  # a dialog that takes keys, not text: its label alone, plain, under an empty line
     on_key: Callable[["Box", str], bool] | None = None  # gets every key and typed text first; True when it took it
     history: list[str] = field(default_factory=list)  # earlier inputs to step through
     cursor: int = 0
@@ -415,24 +416,24 @@ def draw(box: Box, final: bool = False) -> None:
     height = len(table) if final else max(1, size.lines - 2)
     box.top = 0 if final else min(max(box.top, at - height + 1), at)  # keep the cursor row in view
     low, high = box.selection()
-    alone = bool(box.label) and boxes == [box]  # a dialog outside the session: a plain question, not an input box
+    alone = bool(box.label) and (boxes == [box] or box.keys_only)  # a dialog outside the session: a plain question, not an input box
     band = "" if alone else paint("band", "")
     labels = [" " + row[a:b] for row in box.label.split("\n") for a, b in rows(row, box.width)] or [""]
     lines = [(cells(row), band + paint("question" if alone else "label", row)) for row in labels]  # (columns used, text) per row; first the padding row
     if not final:  # above the box: unfinished output, an empty line unless the output ends with one, the notes, the rows of `above`
         waiting = [(1 + cells(line[a:b]), " " + line[a:b] + RESET) for a, b in rows(line, box.width)] if line else []
-        state = [(1 + cells(row), " " + row) for row in above(box)]
+        state = [] if box.keys_only else [(1 + cells(row), " " + row) for row in above(box)]
         changing = [(1 + cells(row), " " + row) for row in (cut(row, box.width) for row in live)]
-        noted = [(1 + cells(row), " " + paint("hint", row)) for row in notes()]
+        noted = [] if box.keys_only else [(1 + cells(row), " " + paint("hint", row)) for row in notes()]
         lines = waiting + changing + [(0, "")] * bool(line or live or not spaced or alone) + noted + [(0, "")] * bool(noted) + state + lines
-    for row, (start, end) in enumerate(table[box.top : box.top + height], box.top):
+    for row, (start, end) in enumerate([] if box.keys_only else table[box.top : box.top + height], box.top):
         body = "•" * (end - start) if box.secret else box.text[start:end]
         a, b = min(max(low, start), end) - start, min(max(high, start), end) - start  # the selected part
         if low == high and row == at and not final:  # the cursor is drawn: the real one stays parked
             a, b, body = box.cursor - start, box.cursor - start + 1, body + " " * (box.cursor == end)
         marked = paint("selection", body[a:b]) + f"\x1b[27;{COLORS['primary']}m" if a < b else ""
         lines.append((1 + cells(body), band + " " + body[:a] + marked + body[b:]))
-    lines.append((0, band))
+    lines += [] if box.keys_only else [(0, band)]
     if not final:
         menu = completions(box)
         lines += listing(box, size.columns, max(1, min(MENU_ROWS, size.lines - 10)))
