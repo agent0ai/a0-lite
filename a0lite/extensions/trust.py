@@ -25,7 +25,7 @@ async def ask(call: Call) -> None:
         commands.reload(" ".join(argv))  # what was asked for starts again, with the folders in use
 
 
-@command("trust", "Use the .a0lite and AGENTS.md of this project: trust, or trust off")
+@command("trust", "Use the .a0lite and AGENTS.md of this project", options={"off": "Take the trust back"})
 def trust(args: str) -> None:
     if not (projects := paths.projects()):
         raise LookupError("No .a0lite or AGENTS.md here or in a folder above")

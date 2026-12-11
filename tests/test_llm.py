@@ -571,7 +571,7 @@ class LlmTest(unittest.TestCase):
 
         self.assertEqual(pack(["aaa", "bbb"], 20), [["aaa", "bbb"]])
         self.assertEqual(pack(["aaaa", "bbbbbbbb", "cc"], 10), [["aaaa", "cc"], ["bbbbbbbb"]])  # a short one fills the gap
-        self.assertEqual(pack(["aaaaaaaaaaaaaa", "bb"], 10), [["aaaaaaaaaa"], ["bb"]])  # too wide: its own row, cut
+        self.assertEqual(pack(["aaaaaaaaaaaaaa", "bb"], 10), [["aaaaaaaaaaaaaa"], ["bb"]])  # too wide: its own row, which the box cuts
 
     def test_compaction_counts_tokens_and_starts_the_conversation_over(self):
         import extensions.agent as agent

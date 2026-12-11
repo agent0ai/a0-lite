@@ -21,7 +21,8 @@ REPO = "https://github.com/agent0ai/a0lite"
 RAW = "https://raw.githubusercontent.com/agent0ai/a0lite"
 PYPI = "https://pypi.org/pypi/a0lite/json"
 EVERY = 24 * 3600  # seconds between two looks for a newer version
-MODES = ("ask", "auto", "off")  # at a start: offer the update, install it, or do not look
+MODES = {"ask": "A start offers an update", "auto": "A start installs an update", "off": "A start does not look for updates"}
+OPTIONS = {"check": "Look for an update, install nothing", "-y": "Install an update without asking", **MODES}
 UPDATE, LATER, SKIP, OFF = "Update", "Not now", "Skip this version", "Turn update checks off"
 USAGE = "update [-y | check | ask | auto | off]"
 
@@ -142,7 +143,7 @@ async def started(call: Call) -> None:
         threading.Thread(target=quiet, daemon=True).start()
 
 
-@command("update", f"Update A0 Lite, or set what a start does about updates: {USAGE}")
+@command("update", "Update A0 Lite, or set what a start does about updates", options=OPTIONS)
 async def manage(args: str) -> None:
     if args in MODES:
         config.save({"update": args})

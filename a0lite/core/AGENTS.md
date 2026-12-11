@@ -79,7 +79,8 @@ The kernel. It knows the config hierarchy, loads extensions and dispatches; it d
 
 ### Commands
 
-- `list_commands()` returns `{name: Command}` and is empty in core; the bundled `extensions/commands.py` puts the result in alphabetical order. Commands are added by extending it; `@command(name, description, *aliases)` does that for the decorated `fn(args: str)`.
+- `list_commands()` returns `{name: Command}` and is empty in core; the bundled `extensions/commands.py` puts the result in alphabetical order. Commands are added by extending it; `@command(name, description, *aliases, options=None)` does that for the decorated `fn(args: str)`.
+- `Command.options` maps what the command's first argument may be to what that does, such as `{"off": "Take the trust back"}`; empty for a command without such words. It only tells: whoever lists commands offers the options, as the input box does behind the command and a space and `/help` does behind the description, and the command reads its arguments itself, as without them. A command names its fixed words there, not what is looked up when it runs, as a model id is, and not free text.
 - A command registered later under the same name replaces the earlier one.
 - `Command._extras` is free space for extensions and lives as long as the command, the whole process. Core never reads it.
 - A command gets its arguments as one string: in a session what was typed behind the name, from a shell the words joined by single spaces (`kernel.run`). One that takes several words splits it itself; nothing hands a command a list.

@@ -13,6 +13,7 @@ class Command:
     description: str
     run: Callable[[str], Any]  # sync or async, receives the argument string, returns an exit code or None
     aliases: tuple[str, ...] = ()
+    options: dict[str, str] = field(default_factory=dict)  # what its first argument may be, each with what it does: offered where a command is typed
     _extras: dict[str, Any] = field(default_factory=dict)  # free space for extensions
 
 
@@ -22,11 +23,11 @@ def list_commands() -> dict[str, Command]:
     return {}
 
 
-def command(name: str, description: str, *aliases: str):
+def command(name: str, description: str, *aliases: str, options: dict[str, str] | None = None):
     """Register the decorated `fn(args: str)` as a command by extending list_commands."""
 
     def register(fn: Callable[[str], Any]) -> Callable[[str], Any]:
-        cmd = Command(name, description, fn, aliases)
+        cmd = Command(name, description, fn, aliases, options or {})
         after("core.commands.list_commands")(lambda call: call.result.update({name: cmd}))
         return fn
 

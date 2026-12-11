@@ -115,6 +115,8 @@ def hello(args: str) -> None:
     ui.write(f"Hello {args or 'world'}")
 ```
 
+Fixed first arguments: `@command("hello", "Say hello", options={"loud": "In capitals"})`; the input box offers them behind `/hello `.
+
 ## Working on A0 Lite itself
 
 When the task is to change A0 Lite's own source, in a checkout of its repository, read that checkout's `AGENTS.md` first, its section "Developing A0 Lite" above all. In short:

@@ -48,12 +48,12 @@ def arranged() -> tuple[list[str], list[str]]:
 @extensible
 def pack(texts: list[str], width: int) -> list[list[str]]:
     """Texts as rows, each the texts of it, no wider than width with two spaces between them. A text is never
-    broken: it joins the first row that has room for it, or starts a new one, cut off if it is too wide for a row."""
+    broken: it joins the first row that has room for it, or starts a new one, which the box cuts if it is too wide."""
     packed: list[list[str]] = []
     for text in texts:
         room = next((row for row in packed if box.cells("  ".join(row)) + 2 + box.cells(text) <= width), None)
         if room is None:
-            packed.append([text[:width]])
+            packed.append([text])
         else:
             room.append(text)
     return packed

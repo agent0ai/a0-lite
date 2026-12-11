@@ -16,6 +16,15 @@ from extensions.statusline import Item
 
 RESTS = {"pause": "paused", "finish": "finished", "fail": "failed"}  # what the agent or the user ends the work with
 WORDS = (*RESTS, "resume", "clear", "edit")  # the whole argument is one of them, or it is the text of a goal
+OPTIONS = {
+    "pause": "Let the goal rest until it is resumed",
+    "resume": "Work on the goal again",
+    "finish": "The goal is reached",
+    "fail": "The goal cannot be reached",
+    "edit": "Put the goal into the input box to change it",
+    "clear": "Take the goal away",
+    "limit": "Rounds in a row after which the goal is paused: limit <rounds>",
+}
 LIMIT = 50  # rounds in a row, unless `goal.limit` in the config says otherwise
 STALLED = 2  # rounds in a row without a tool call that pause the goal
 rounds = 0  # asked in a row since the goal was set or resumed
@@ -80,7 +89,7 @@ def show(call: Call) -> None:
     call.result["goal"] = Item(text and f"◎ {short}" + f" ({state})" * (state != "active"), "Goal")
 
 
-@command("goal", "Keep the agent working on a goal: goal <text>, or goal pause | resume | finish | fail | clear | edit | limit <rounds>")
+@command("goal", "Keep the agent working on a goal: goal <text>", options=OPTIONS)
 def set_goal(args: str = "") -> None:
     global rounds, idle
     word, amount = args.strip(), args.strip().removeprefix("limit ").strip()

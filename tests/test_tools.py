@@ -236,7 +236,7 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(kernel, "busy", lambda: True), mock.patch.object(box, "echo") as echoed:
             enter("one", "enter"), enter("two", "tab"), enter("three", "tab")
             self.assertEqual((steer.waiting, steer.queued, target.text), (["one"], ["two", "three"], ""))
-            self.assertEqual(box.notes(), [steer.LISTS[0][0], " - one", steer.LISTS[1][0], " - two", " - three"])
+            self.assertEqual(box.notes(), [steer.LISTS[0][0], " └ one", steer.LISTS[1][0], " ├ two", " └ three"])
             self.assertEqual((box.hints(box.Box("x")), box.hints(target)), (["⇥ Queue", "↵ Send", "⇧↵ Line"], ["F6 Pause", "F7 Stop", "/ Commands"]))
             enter("draft", "f5")  # a list goes back into the box whole, and is in no list then
             self.assertEqual((target.text, steer.queued), ("two\n\nthree\n\ndraft", []))

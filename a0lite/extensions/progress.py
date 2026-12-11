@@ -390,7 +390,7 @@ for target, show in SHOWN.items():  # what the agent and its tools tell is shown
     after(f"extensions.{target}")(lambda call, show=show: ticker and show(*call.args, **call.kwargs))
 
 
-@command("verbosity", f"How much of a tool call is shown: verbosity, or verbosity {'|'.join(MODES)}", "verbose")
+@command("verbosity", "How much of a tool call is shown", "verbose", options=MODES)
 async def verbosity(args: str) -> None:
     if not args and not box.asking():
         return ui.write(mode())

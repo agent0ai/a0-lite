@@ -6,7 +6,6 @@ Both lists are shown above the input box, and four keys move what is in them.
 """
 
 import asyncio
-import shutil
 
 from core import config, kernel
 from core.commands import command
@@ -190,10 +189,8 @@ def unpaused(call: Call) -> None:
 @after("extensions.input.notes")
 def show(call: Call) -> None:
     call.result += ["Pauses once the running tools are done (F6 resume)"] * bool(paused and kernel.busy())
-    width = max(4, shutil.get_terminal_size().columns - 2)
     for title, texts in LISTS:
-        rows = [" - " + " ".join(text.split()) for text in texts]
-        call.result += [title] * bool(texts) + [row if len(row) <= width else row[: width - 1] + "…" for row in rows]
+        call.result += [title] * bool(texts) + [f" {'├└'[at == len(texts)]} " + " ".join(text.split()) for at, text in enumerate(texts, 1)]
 
 
 @after("extensions.input.hints")

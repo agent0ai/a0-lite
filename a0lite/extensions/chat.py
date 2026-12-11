@@ -9,7 +9,6 @@ import asyncio
 import atexit
 import json
 import secrets
-import shutil
 import string
 import sys
 import time
@@ -139,12 +138,12 @@ def listing() -> list[tuple[str, str]]:
 
 @extensible
 def list_chats() -> None:
-    """Write the table of saved chats, one per line and cut to the width of the terminal."""
+    """Write the table of saved chats, one per line, cut where it is laid out for a window."""
     if not (found := listing()):
         return ui.write("No saved chats")
     ui.write(ui.paint(f"{'id':10}  {'updated':>7}  last message", "muted"))
     for id, text in found:
-        ui.write(f"{id}  {text}"[: shutil.get_terminal_size().columns])
+        ui.write(f"{id}  {text}{ui.CUT}")
 
 
 @command("redraw", "Clear the screen and draw the chat again")

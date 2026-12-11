@@ -77,6 +77,13 @@ class InputTest(unittest.TestCase):
         self.assertEqual(typed("/he", "<tab>").text, "/hello")
         self.assertEqual(typed("/he", "<down>", "<down>", "<enter>").result, "/help")
         self.assertEqual(typed("/he", "<up>", "<enter>").result, "/help")
+        commands.command("goal", "Set a goal", "aim", options={"pause": "Rest", "pick": "Choose", "resume": "Go on"})(lambda args: None)
+        self.assertEqual(box_module.completions(Box("/goal")), [("/goal", "Set a goal")])  # the options come with the space
+        self.assertEqual(box_module.completions(Box("/aim p")), [("pause", "Rest"), ("pick", "Choose")])  # by an alias too
+        self.assertEqual((box_module.completions(Box("/goal fix this")), box_module.completions(Box("/help "))), ([], []))
+        self.assertEqual(typed("/goal r", "<tab>").text, "/goal resume")  # an option takes the place of its word only
+        self.assertEqual(typed("/goal ", "<down>", "<down>", "<enter>").result, "/goal pick")
+        self.assertEqual(typed("/goal ", "<enter>").result, "/goal ")  # nothing is picked until asked for
 
     def test_dialog_can_take_keys_before_the_box_does(self):
         seen = []
@@ -90,11 +97,11 @@ class InputTest(unittest.TestCase):
         long = "one two three four five six seven eight nine ten eleven twelve"
         box = Box(label="List", choices=[(f"n{i}", long if i % 2 else "short") for i in range(12)])
         shown = lambda height=6, columns=31: [box_module.CODE.sub("", text).rstrip("│┃").rstrip() for _, text in box_module.listing(box, columns, height)]
-        cut = " n1   one two three four five"
+        cut = " n1   one two three four fiv…"
         self.assertEqual(shown()[:3], [" n0   short", cut, " n2   short"])  # not highlighted: one row, cut off
         press(box, "down")
         full = [" n1   one two three four", "      five six seven eight", "      nine ten eleven twelve"]
-        self.assertEqual(shown(), [" n0   short", *full, " n2   short", " n3   one two three four five"])  # entries below gave up two rows
+        self.assertEqual(shown(), [" n0   short", *full, " n2   short", " n3   one two three four fiv…"])  # entries below gave up two rows
         for key in ["down"] * 11 + ["up"] * 12:  # through the list and back: never higher or wider than allowed, the highlight in view and in full
             press(box, key)
             drawn, at = shown(), box.pick
@@ -106,7 +113,7 @@ class InputTest(unittest.TestCase):
         self.assertEqual(shown()[-4:], [" n10  short", " n11  one two three four", *full[1:]])
         box.pick = 1
         self.assertEqual(shown(height=2), [" n1   one two three four", full[1]])  # at most half of the height on top of its row
-        self.assertEqual(shown(columns=21)[:2], [" n0   short", " n1   one two three"])  # too narrow to read in: cut off as the others
+        self.assertEqual(shown(columns=21)[:2], [" n0   short", " n1   one two thre…"])  # too narrow to read in: cut off as the others
         box.choices = box.choices[:2]
         self.assertEqual(shown(height=20), [" n0  short", " n1  one two three four five", "     six seven eight nine", "     ten eleven twelve"])  # a short list just grows
         self.assertNotIn("│", "".join(text for _, text in box_module.listing(box, 30, 20)))  # and all of it is in view: no scrollbar

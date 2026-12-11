@@ -202,13 +202,18 @@ def row_of(table: list[tuple[int, int]], position: int) -> int:
 
 @extensible
 def completions(box: Box) -> list[tuple[str, str]]:
-    """Menu entries as (text, description): the choices holding every typed word, or commands for a `/prefix`."""
+    """Menu entries as (text, description): the choices holding every typed word, commands for a `/prefix`,
+    or behind a command and a space its options for the word that is typed."""
     text = box.text
     if box.choices is not None:
         words = text.lower().split()
         return [entry for entry in box.choices if all(word in " ".join(entry).lower() for word in words)]
-    if not text.startswith("/") or " " in text or "\n" in text:
+    if not text.startswith("/") or "\n" in text:
         return []
+    name, space, word = text[1:].partition(" ")
+    if space:
+        options = cmd.options if (cmd := commands.find(name)) else {}
+        return [(option, about) for option, about in options.items() if option.startswith(word)]
     found = []
     for cmd in commands.list_commands().values():
         if name := next((n for n in (cmd.name, *cmd.aliases) if n.startswith(text[1:])), None):
@@ -309,6 +314,7 @@ def press(box: Box, key: str) -> None:
     if box.on_key and box.on_key(box, key) or any(handler(box, key) for handler in handlers.get(key, ())):
         return
     menu, pick = completions(box), box.picked()
+    start = 0 if box.choices is not None else box.text.rfind(" ") + 1  # an entry takes the place of the word it was listed for
     move = key.removeprefix("shift+")
     if menu and key in ("up", "down"):
         step = 1 if key == "down" else -1
@@ -322,9 +328,9 @@ def press(box: Box, key: str) -> None:
     elif key == "newline":
         insert(box, "\n")
     elif key == "tab" and menu:
-        box.edit(0, len(box.text), menu[pick or 0][0])
+        box.edit(start, len(box.text), menu[pick or 0][0])
     elif key == "enter" and (box.text.strip() if box.choices is None else menu):
-        box.result = box.text if pick is None else menu[pick][0]
+        box.result = box.text if pick is None else box.text[:start] + menu[pick][0]
         box.edit(0, len(box.text), box.result)
         box.done = True
 
@@ -390,7 +396,7 @@ def listing(box: Box, columns: int, height: int) -> list[tuple[int, str]]:
     lines = []
     for index, (text, description) in enumerate(menu[first:last], first):
         entry = f" {text}{' ' * (names - cells(text))}  "
-        for part in full if index == pick and full else [description[:room]]:
+        for part in full if index == pick and full else [cut(description, room)]:
             lines.append((cells(entry + part), paint("pick", entry + part) if index == pick else entry + paint("hint", part)))
             entry = " " * cells(entry)
     if len(menu) > height:  # more than fits: a scrollbar in the last column
@@ -421,9 +427,10 @@ def draw(box: Box, final: bool = False) -> None:
     lines = [(cells(row), band + paint("question" if alone else "label", row)) for row in labels]  # (columns used, text) per row; first the padding row
     if not final:  # above the box: unfinished output, an empty line unless the output ends with one, the notes, the rows of `above`
         waiting = [(1 + cells(line[a:b]), " " + line[a:b] + RESET) for a, b in rows(line, box.width)] if line else []
-        state = [] if box.keys_only else [(1 + cells(row), " " + row) for row in above(box)]
-        changing = [(1 + cells(row), " " + row) for row in (cut(row, box.width) for row in live)]
-        noted = [] if box.keys_only else [(1 + cells(row), " " + paint("hint", row)) for row in notes()]
+        fit = lambda found: [cut(row, box.width) for row in found]  # a row around the box ends in `…` where it has no room
+        state = [] if box.keys_only else [(1 + cells(row), " " + row) for row in fit(above(box))]
+        changing = [(1 + cells(row), " " + row) for row in fit(live)]
+        noted = [] if box.keys_only else [(1 + cells(row), " " + paint("hint", row)) for row in fit(notes())]
         lines = waiting + changing + [(0, "")] * bool(line or live or not spaced or alone) + noted + [(0, "")] * bool(noted) + state + lines
     for row, (start, end) in enumerate([] if box.keys_only else table[box.top : box.top + height], box.top):
         body = "•" * (end - start) if box.secret else box.text[start:end]
@@ -438,7 +445,7 @@ def draw(box: Box, final: bool = False) -> None:
         lines += listing(box, size.columns, max(1, min(MENU_ROWS, size.lines - 10)))
         if box.note and not menu:
             lines.append((1 + cells(box.note), " " + paint("hint", box.note)))
-        elif not menu and (keys := "  ".join(hints(box))[: box.width]):
+        elif not menu and (keys := cut("  ".join(hints(box)), box.width)):
             split = (hint.partition(" ") for hint in keys.split("  "))  # the key, then what it does
             lines.append((1 + cells(keys), " " + "  ".join(key + paint("hint", f" {text}\x1b[22m") for key, _, text in split)))
     clear = lambda used: CLEAR_RIGHT * (used < size.columns)  # a full row has nothing beside it, and its last cell would go
@@ -594,7 +601,7 @@ async def run(box: Box) -> str | None:
 
 @extensible
 def above(box: Box) -> list[str]:
-    """Rows drawn right above the box, each styled by whoever adds it and no wider than `box.width`: here none."""
+    """Rows drawn right above the box, each styled by whoever adds it and cut where it is wider than `box.width`: here none."""
     return []
 
 

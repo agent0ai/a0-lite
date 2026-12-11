@@ -21,10 +21,10 @@ def sort(call: Call) -> None:
 def help(args: str) -> None:
     for cmd in list_commands().values():
         names = ", ".join("/" + name for name in (cmd.name, *cmd.aliases))
-        ui.write(f"  {ui.paint(f'{names:<20}', 'highlight')} {cmd.description}")
+        ui.write(f"  {ui.paint(f'{names:<20}', 'highlight')} {cmd.description}" + f" [{' | '.join(cmd.options)}]" * bool(cmd.options))
 
 
-@command("init", "Custom config for this dir. '/init shared' puts config directly in dir.")
+@command("init", "Custom config for this dir", options={"shared": "Put the config into the dir itself, to share with the project"})
 def init(args: str) -> None:
     if args not in ("", "shared"):
         raise ValueError("It is init, or init shared")

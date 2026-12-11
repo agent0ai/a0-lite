@@ -21,6 +21,15 @@ from . import input as box
 RECORD = ".install.json"  # in an installed plugin: the source it came from and its revision there
 NAME = re.compile(r"[a-z_][a-z0-9_]*/[a-z_][a-z0-9_]*")  # a plugin is imported under its name
 COMPARE = {">=": operator.ge, "<=": operator.le, "==": operator.eq, "!=": operator.ne, ">": operator.gt, "<": operator.lt}
+OPTIONS = {
+    "list": "Write the plugins and whether they are on",
+    "on": "Turn a plugin on: on <author/repo>",
+    "off": "Turn a plugin off: off <author/repo>",
+    "check": "Show a plugin and what it depends on, installing nothing: check <source>",
+    "install": "Install a plugin and what it depends on: install [-y] <source>",
+    "update": "Download installed plugins again: update [<author/repo>]",
+    "remove": "Delete an installed plugin: remove <author/repo>",
+}
 CAUTION = (
     "A plugin is code of someone else. It runs with your permissions and reaches your files and keys,"
     " from the moment it is installed. Install only what you trust."
@@ -96,12 +105,13 @@ def warnings() -> list[str]:
 
 @extensible
 def listing() -> list[tuple[str, str]]:
-    """Every plugin as (name, what to show beside it): on or off, version, title, problems. Dialog and list show these."""
+    """Every plugin as (name, what to show beside it): on or off, version, title, problems, description. Dialog and list show these."""
     rows = []
     for plugin in plugins.found().values():
         state, meta = "on " if plugin.name in on() else "off", plugin.meta
         trouble = "".join(f" ! {problem}" for problem in problems(plugin)) if plugin.name in on() else ""
-        rows.append((plugin.name, f"{state}  {meta.get('version', ''):<8}{meta.get('title', '')}{trouble}"))
+        about = " · ".join(filter(None, [meta.get("title", "") + trouble, meta.get("description", "")]))  # problems ahead of what may be cut
+        rows.append((plugin.name, f"{state}  {meta.get('version', ''):<8}{about}"))
     wanted = [name for name, state in config.load().get("plugins", {}).items() if state and name not in plugins.found()]
     return rows + [(name, f"not installed: plugins install {name}") for name in wanted]
 
@@ -275,7 +285,7 @@ def missing(call: Call) -> None:
         ui.write(ui.paint("▲ ", "warning") + ui.paint("Plugins " + "; ".join(rows), "muted"))
 
 
-@command("plugins", "Plugins: list and toggle, or plugins on|off|check|install [-y]|update|remove <author/repo>", "plugin")
+@command("plugins", "List plugins and turn them on or off", "plugin", options=OPTIONS)
 @extensible
 async def manage(args: str) -> int | None:
     """The command: without arguments the dialog, or the list where nobody can be asked."""
@@ -297,5 +307,5 @@ async def manage(args: str) -> int | None:
     if action not in ("", "list"):
         raise ValueError(f"plugins {action} is not known: on, off, check, install, update, remove")
     if action or not box.asking():
-        return ui.write("\n".join(f"{name:<24} {text}" for name, text in listing()) or "No plugins")
+        return ui.write("\n".join(f"{name:<24} {text}{ui.CUT}" for name, text in listing()) or "No plugins")
     await choose()
