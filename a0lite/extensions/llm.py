@@ -45,17 +45,20 @@ class Provider:
     api: str = "chat"  # entry of APIS that talks to it
     body: dict[str, Any] = field(default_factory=dict)  # extra fields for every request
     headers: dict[str, str] = field(default_factory=dict)  # extra headers for every request
+    title: str = ""  # the name shown to the user, such as OpenAI API
+    description: str = ""  # what tells it apart from the others, in a few words
     _extras: dict[str, Any] = field(default_factory=dict)  # free space for extensions
 
 
 @extensible
 def providers() -> dict[str, Provider]:
-    """Providers by name, from `providers` in the config. The key defaults to `$<NAME>_API_KEY`."""
+    """Providers by name, from `providers` in the config. The key defaults to `$<NAME>_API_KEY`, the title to the name."""
     found = {}
     for name, values in config.load().get("providers", {}).items():
         key = values.get("key", "$" + re.sub(r"\W", "_", name).upper() + "_API_KEY")
         extra = values.get("body", {}), values.get("headers", {})
-        found[name] = Provider(name, values["url"], key, values.get("api", "chat"), *extra)
+        shown = values.get("title", name), values.get("description", "")
+        found[name] = Provider(name, values["url"], key, values.get("api", "chat"), *extra, *shown)
     return found
 
 

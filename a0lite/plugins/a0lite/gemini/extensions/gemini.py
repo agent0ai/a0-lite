@@ -14,6 +14,8 @@ from extensions import llm
 
 
 PRESET = {  # the provider this plugin brings
+    "title": "Google Gemini",
+    "description": "Gemini models, Google AI Studio API",
     "url": "https://generativelanguage.googleapis.com/v1beta",
     "api": "gemini",
     "reasoning": {"field": "generationConfig/thinkingConfig/thinkingLevel", "levels": ["minimal", "low", "medium", "high"]},

@@ -14,6 +14,8 @@ from extensions import llm
 
 
 PRESET = {  # the provider this plugin brings
+    "title": "Anthropic API",
+    "description": "Claude models, pay-as-you-go API",
     "url": "https://api.anthropic.com/v1",
     "api": "anthropic",
     "headers": {"anthropic-version": "2026-10-21"},

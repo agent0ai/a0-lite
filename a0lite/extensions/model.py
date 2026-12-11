@@ -21,18 +21,21 @@ def choice(label: str, choices: list[tuple[str, str]], current: str | None) -> B
 
 @extensible
 async def choose_provider() -> str | None:
-    """Ask for a provider and, when it needs one, its API key; the provider's name, or None when left."""
+    """Ask for a provider, listed by title, and, when it needs one, its API key; the provider's name, or None when left."""
     known = llm.providers()
-    choices = [(p.name, p.url) for p in known.values()]
-    if not (name := await run(choice("Provider", choices, config.load().get("provider")))):
+    names = {p.title: p.name for p in known.values()}
+    choices = [(p.title, p.description or p.url) for p in known.values()]
+    current = known.get(config.load().get("provider", ""))
+    if not (title := await run(choice("Provider", choices, current and current.title))):
         return None
+    name = names[title]
     if (key := known[name].key).startswith("$"):  # the key is an environment variable: use what is set, or ask for it
         variable, answer = key[1:], "change"
         if os.environ.get(variable):
             choices = [("use", "Keep the key that is set"), ("change", "Enter another key")]
             answer = await run(Box(label=f"{variable} is set", choices=choices))
         if answer == "change":
-            answer = await run(Box(label=f"API key for {name}", secret=True))
+            answer = await run(Box(label=f"API key for {known[name].title}", secret=True))
             if answer:
                 config.set_env(variable, answer.strip())
         if not answer:
@@ -43,7 +46,7 @@ async def choose_provider() -> str | None:
 @extensible
 async def choose_model(provider: llm.Provider) -> str | None:
     """Ask for one of the provider's models; its id, or None when left."""
-    box = Box(label=f"Model from {provider.name}", choices=[], note="Loading models...")
+    box = Box(label=f"Model from {provider.title}", choices=[], note="Loading models...")
 
     async def fill() -> None:  # the dialog is open while the list is fetched
         try:

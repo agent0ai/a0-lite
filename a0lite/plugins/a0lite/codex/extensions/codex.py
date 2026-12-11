@@ -19,7 +19,14 @@ from extensions import chat, llm
 from extensions.input import Box, draw, run
 
 
-PRESET = {"url": "https://chatgpt.com/backend-api/codex", "api": "codex", "key": "", "reasoning": {"field": "reasoning/effort"}}  # the provider this plugin brings
+PRESET = {  # the provider this plugin brings
+    "title": "OpenAI Codex",
+    "description": "ChatGPT Plus/Pro subscription",
+    "url": "https://chatgpt.com/backend-api/codex",
+    "api": "codex",
+    "key": "",
+    "reasoning": {"field": "reasoning/effort"},
+}
 AUTH = "https://auth.openai.com"
 CLIENT = "app_EMoamEEZ73f0CkXaXp7hrann"  # the Codex command line's, which the subscription is open to
 VERSION = "1.0.0"  # the client version the list of models is asked for
