@@ -191,7 +191,7 @@ def update() -> None:
 
 def source(text: str) -> str:
     """Part of a reply as markdown that reads by itself behind what is written of the reply."""
-    apart = tail == "reply" and not fenced and text.startswith("|")  # a table right under a written row of the reply
+    apart = tail == "reply" and not fenced and text.lstrip(" ").startswith(("|", "```"))  # a block right under a written row of the reply
     return "\n" * apart + "```\n" * fenced + text
 
 
@@ -216,12 +216,13 @@ def put(lines: list[str], kind: str, mark: str = "") -> None:
 
 def flow() -> None:
     """Write what is whole of the arriving reply: its lines that ended, but no empty lines at the end,
-    which the end of the reply drops, and no rows of a table, whose columns depend on the rows to come."""
+    which the end of the reply drops, no rows of a table, whose columns depend on the rows to come,
+    and not the end of a code block, which is set apart from what follows it."""
     global reply, fenced
     lines = reply.split("\n")[:-1]
     inside = fenced ^ sum(line.lstrip().startswith("```") for line in lines) % 2 == 1
-    while lines and (not lines[-1].strip() or lines[-1].lstrip().startswith("|") and not inside):
-        lines.pop()
+    while lines and (not lines[-1].strip() or lines[-1].lstrip().startswith(("|", "```")) and not inside):
+        inside ^= lines.pop().lstrip().startswith("```")
     if lines:
         text = "\n".join(lines)
         piece, reply, fenced = source(text), reply[len(text) + 1 :], inside
@@ -299,7 +300,7 @@ def count(usage: dict) -> None:
 def say(text: str) -> None:
     """A reply of the model is over: write it, or what is not written of the one that arrived."""
     global reply, partial, fenced
-    rest = (reply if partial else text).strip()
+    rest = reply.rstrip() if partial else text.strip()  # an empty line above what `flow` left stays
     piece = [source(rest)] * bool(rest)  # nothing is left of a reply that `flow` wrote to its end
     reply, partial, fenced = "", False, False
     put(piece, "blank", "md")

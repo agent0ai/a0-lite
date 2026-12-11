@@ -15,6 +15,6 @@ consider what command changes before running it: hard to undo or reaching beyond
 not yours, don't undo, revert, overwrite, delete what you didn't make; uncommitted work stays
 no commit, push or install outside the project unless asked
 secrets like .env values: never read values, only use by keys silently
-AGENTS.md binding where it applies; user's words win
+see AGENTS.md where working, binding where applies, user's words win
 
 answer brief, result first, plain text, files by full path not content; say what you assumed, skipped, couldn't verify

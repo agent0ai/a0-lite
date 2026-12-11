@@ -268,12 +268,12 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         progress.started, progress.held = progress.started - 50, progress.held - 50  # as if paused for 50 seconds: not counted
         progress.state("Thinking")
         progress.stream("\nOne\n\n```\ncode\n\n| a | b |\nmore\n```\n| a | b |\n|---|---|\n| 1 ")
-        progress.flow()  # what is whole is written: not the table that may grow, which is set apart from the code above it
+        progress.flow()  # what is whole is written: not the end of the code and the table that may grow
         self.assertRegex("\n".join(progress.rows()), r"^\na +b\n━+ +━+\n1 *\n\nWriting\.\.\. 0s ↻1 ↑2k ↓40$")
         progress.end("Interrupted")
         said, row, code, table, ended = (text for text, *_ in self.written[-5:])  # written as they are, to be laid out for any window
         self.assertEqual((said, row), ("Looking.\n", "⬢ a long ^C" + "x" * 80 + ui.CUT + "  1m 15s"))
-        self.assertEqual((code, table), ("\nOne\n\n```\ncode\n\n| a | b |\nmore\n```", "\n| a | b |\n|---|---|\n| 1\n"))
+        self.assertEqual((code, table), ("\nOne\n\n```\ncode\n\n| a | b |\nmore", "```\n```\n| a | b |\n|---|---|\n| 1\n"))
         self.assertRegex(ended, r"^■ Interrupted \d\d:\d\d 0s ↻1 ↑2k ↓40$")
         layout = progress.box.layout
         self.assertEqual(layout(row, 30), ["⬢ a long ^C" + "x" * 10 + "…\x1b[0m  1m 15s"])  # cut where the window ends, the time kept
@@ -285,6 +285,14 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         progress.flow()
         progress.say("")  # a reply written to its end leaves one empty line, not a row of its own
         self.assertEqual(self.written[-1][0], "")
+        for pieces in (["One.\n\n", "Two."], ["One.\n```\nx\n```\n", "Two."], ["One.\n", "```\nx\n```\n", "\nTwo."]):
+            self.written.clear()
+            for piece in pieces:  # however a reply is cut into pieces, one empty row stands between its parts
+                progress.stream(piece)
+                progress.flow()
+            progress.say("")
+            rows = [row for text, *_ in self.written for row in layout(text, 40, "md")]
+            self.assertEqual(rows, ["One.", "", "Two.", ""] if len(rows) < 5 else ["One.", "", "  x", "", "Two.", ""])
 
         async def call(shown: str, output: str = "", took: int = 0) -> None:
             await progress.verbosity(shown)  # how much of a call is shown applies from the next call
@@ -329,8 +337,11 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         text = "# Title\n**bold** and `code`, a_b stays\n- one two three\n```\nx = 1\n```\n| A | B |\n|---|---|\n| 1 | long words here |"
         self.assertEqual(
             list(markdown.render(text, 40)),
-            ["Title", "bold and code, a_b stays", "• one two three", "  x = 1", "", "A  B", "━  ━━━━━━━━━━━━━━━", "1  long words here"],
+            ["Title", "bold and code, a_b stays", "• one two three", "", "  x = 1", "", "A  B", "━  ━━━━━━━━━━━━━━━", "1  long words here"],
         )
+        apart = ["a", "", "  x", "", "b", "", "A", "━", "1", "", "c"]  # one empty row around a block, added or as written
+        for text in ("a\n```\nx\n```\nb\n| A |\n|---|\n| 1 |\nc", "a\n\n```\nx\n```\n\nb\n\n| A |\n|---|\n| 1 |\n\nc"):
+            self.assertEqual(list(markdown.render(text, 40)), apart)
         self.assertEqual(markdown.render("- one two three", 10), ("• one two", "  three"))
         narrow = markdown.render("| Name | Words |\n|---|---|\n| first | " + "word " * 6 + "|", 15)  # no room for columns
         self.assertEqual(narrow[:3], ("Name   first", "Words  word", "       word"))

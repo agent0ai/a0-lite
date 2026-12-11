@@ -92,19 +92,24 @@ def table(lines: list[str], width: int) -> list[str]:
 @lru_cache(maxsize=64)
 def render(text: str, width: int) -> tuple[str, ...]:
     """Markdown as rows no wider than `width`."""
-    out, lines, at = [], text.split("\n"), 0
+    out, lines, at, block = [], text.split("\n"), 0, False
     gutter = ui.paint("│ ", "muted")
     bar = ui.paint(" ", "bar") + " "  # a filled cell in place of a character: what is copied is the code alone
     while at < len(lines):
         line, at = lines[at], at + 1
-        if line.lstrip().startswith("```"):  # code stays as written, beside a bar
+        code = line.lstrip().startswith("```")
+        grid = line.lstrip().startswith("|") and at < len(lines) and DIVIDER.match(lines[at])
+        if block and line.strip() or (code or grid) and out and out[-1]:  # a block is set apart, by one empty row
+            out.append("")
+        block = bool(code or grid)
+        if code:  # code stays as written, beside a bar
             while at < len(lines) and not lines[at].lstrip().startswith("```"):
                 out += wrapped(lines[at], width, bar)
                 at += 1
             at += 1
-        elif line.lstrip().startswith("|") and at < len(lines) and DIVIDER.match(lines[at]):
+        elif grid:
             end = next((n for n in range(at, len(lines)) if not lines[n].lstrip().startswith("|")), len(lines))
-            out += [""] * bool(out and out[-1]) + table(lines[at - 1 : end], width)  # set apart from what is above it
+            out += table(lines[at - 1 : end], width)
             at = end
         elif found := HEADING.match(line):
             out += wrapped(each(plain(found[1]), "highlight", bold=True), width)
