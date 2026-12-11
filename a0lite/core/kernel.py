@@ -26,7 +26,7 @@ async def run(argv: list[str]) -> int | None:
     try:
         return await commands.run(" ".join(argv))
     except Exception as e:  # reported as in a session, without the traceback
-        ui.write(f"Error: {e}", error=True)
+        ui.fail(e)
         return 1
 
 
@@ -60,7 +60,7 @@ async def attempt(text: str) -> None:
     try:
         await handle(text)
     except Exception as e:
-        ui.write(f"Error: {e}", error=True)
+        ui.fail(e)
 
 
 @extensible

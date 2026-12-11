@@ -137,7 +137,7 @@ async def started(call: Call) -> None:
         if found and newer(found) and found["version"] != known.get("skip"):
             await (update() if how == "auto" else offer(found))
     except Exception as e:
-        ui.write(f"Error: {e}", error=True)
+        ui.fail(e)
     if time.time() - known.get("checked", 0) > EVERY:
         threading.Thread(target=quiet, daemon=True).start()
 

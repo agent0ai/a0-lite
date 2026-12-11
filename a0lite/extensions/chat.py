@@ -224,6 +224,8 @@ def first_message(call: Call) -> None:
 
 
 @atexit.register
+@extensible
 def farewell() -> None:
+    """A session with a saved chat ends: say how to resume it."""
     if saved and isinstance(sys.stdout, Recorder):
         ui.terminal.write(f"To resume the conversation run:\n\x1b[1m{paths.COMMAND} resume {meta['id']}\x1b[0m\n")

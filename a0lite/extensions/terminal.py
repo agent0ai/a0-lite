@@ -20,9 +20,10 @@ import time
 from pathlib import Path
 
 from core import config, ui
-from core.extensions import Call, after, before
+from core.extensions import Call, after, before, extensible
 
-from .tools import LIMIT, Result, shorten, tool
+from . import tools
+from .tools import Result, shorten, tool
 
 TIMES = {  # seconds until control goes back: without any output, without new output, in total, quiet at a question
     "run": (30, 30, 240, 2),
@@ -40,6 +41,13 @@ def clean(text: str) -> str:
     return "\n".join(line.rstrip("\r").rsplit("\r", 1)[-1] for line in CODES.sub("", text).split("\n"))
 
 
+@extensible
+def spawn(marker: str) -> tuple[list[str], dict[str, str]]:
+    """What a session runs, and its environment: a bash whose prompt is `marker`, the exit code and `]`."""
+    env = os.environ | {"PS1": marker + "$?]", "PS2": "", "HISTFILE": "/dev/null", "PAGER": "cat", "GIT_PAGER": "cat"}
+    return ["bash", "--noprofile", "--norc", "--noediting"], env
+
+
 class Shell:
     """A bash in a pseudo-terminal. It is busy from a command until its prompt comes back."""
 
@@ -52,7 +60,7 @@ class Shell:
         self.turn = asyncio.Lock()  # calls to one shell take turns, in the order they came
         self.started = False  # whether its first prompt was waited for
         self.background = False  # whether the agent was promised a message when what runs here ends
-        env = os.environ | {"PS1": marker + "$?]", "PS2": "", "HISTFILE": "/dev/null", "PAGER": "cat", "GIT_PAGER": "cat"}
+        argv, env = spawn(marker)
         self.pid, self.master = pty.fork()
         if not self.pid:  # the child becomes the shell, with the pseudo-terminal as its terminal
             try:
@@ -60,7 +68,7 @@ class Shell:
                 mode[3] &= ~termios.ECHO  # what is typed is not printed back
                 termios.tcsetattr(0, termios.TCSANOW, mode)
                 termios.tcsetwinsize(0, (25, 80))
-                os.execvpe("bash", ["bash", "--noprofile", "--norc", "--noediting"], env)
+                os.execvpe(argv[0], argv, env)
             finally:
                 os._exit(127)
         os.set_blocking(self.master, False)
@@ -86,7 +94,7 @@ class Shell:
         """Take in what arrived: whole lines are kept for the model. True when anything came."""
         came, self.raw = self.raw, ""
         *lines, self.pending = (self.pending + came).split("\n")
-        if len(self.pending) > LIMIT:  # output without line breaks
+        if len(self.pending) > tools.LIMIT:  # output without line breaks
             lines, self.pending = [*lines, self.pending], ""
         self.text = shorten(self.text + "".join(clean(line) + "\n" for line in lines))
         if found := self.prompt.search(clean(self.pending)):

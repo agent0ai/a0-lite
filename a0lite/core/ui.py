@@ -56,6 +56,12 @@ def write(text: str = "", error: bool = False, end: str = "\n", mark: str = "") 
 
 
 @extensible
+def fail(error: Exception) -> None:
+    """Tell the user that what they asked for failed: `Error: <message>`."""
+    write(f"Error: {error}", error=True)
+
+
+@extensible
 def clear() -> None:
     """Clear the screen and its scrollback."""
     terminal.write("\x1b[2J\x1b[3J\x1b[H")

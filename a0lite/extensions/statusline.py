@@ -66,12 +66,17 @@ def ask(call: Call) -> None:
     bar[:] = [all[name].text for name in arranged()[0] if all[name].text]
 
 
+@extensible
+def look(text: str) -> str:
+    """An item as it is drawn: muted, its first character, the mark, in highlight."""
+    return f"\x1b[{ui.COLORS['highlight']}m{text[:1]}\x1b[39;{box.style('hint')}m{text[1:]}\x1b[22m"
+
+
 @after("extensions.input.above")
 def draw(call: Call) -> None:
-    """The status line right above the box: muted, the first character of an item, its mark, in highlight."""
-    mark, hint = ui.COLORS["highlight"], box.style("hint")
+    """The status line right above the box."""
     for row in pack(bar, call.args[0].width):
-        call.result.append("  ".join(f"\x1b[{mark}m{text[:1]}\x1b[39;{hint}m{text[1:]}\x1b[22m" for text in row))
+        call.result.append("  ".join(map(look, row)))
 
 
 def choices(rows: list[str]) -> list[tuple[str, str]]:

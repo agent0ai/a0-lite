@@ -37,7 +37,6 @@ saved = None  # the terminal settings to return to, while the keyboard is taken
 settling: asyncio.TimerHandle | None = None  # the wait for a window that changes size to rest
 pending, decode = "", codecs.getincrementaldecoder("utf-8")("ignore").decode  # keyboard input not yet complete
 
-COLORS = ui.COLORS
 STYLE = {  # SGR codes, a color as its role in `ui.COLORS`, looked up when something is painted
     "band": "{userbg};{primary}",
     "selection": "7;{highlight}",  # reversed: a cell filled with the highlight, for the cursor too
@@ -347,7 +346,7 @@ def clear(box: Box, key: str) -> bool:
 
 def style(name: str) -> str:
     """The SGR codes of a style, in the colors as they are now."""
-    return STYLE[name].format_map(COLORS)
+    return STYLE[name].format_map(ui.COLORS)
 
 
 def paint(name: str, text: str) -> str:
@@ -431,7 +430,7 @@ def draw(box: Box, final: bool = False) -> None:
         a, b = min(max(low, start), end) - start, min(max(high, start), end) - start  # the selected part
         if low == high and row == at and not final:  # the cursor is drawn: the real one stays parked
             a, b, body = box.cursor - start, box.cursor - start + 1, body + " " * (box.cursor == end)
-        marked = paint("selection", body[a:b]) + f"\x1b[27;{COLORS['primary']}m" if a < b else ""
+        marked = paint("selection", body[a:b]) + f"\x1b[27;{ui.COLORS['primary']}m" if a < b else ""
         lines.append((1 + cells(body), band + " " + body[:a] + marked + body[b:]))
     lines += [] if box.keys_only else [(0, band)]
     if not final:

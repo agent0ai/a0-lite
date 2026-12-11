@@ -15,7 +15,7 @@ The kernel. It knows the config hierarchy, loads extensions and dispatches; it d
 | `plugins.py` | `Plugin`, `found()`, `enabled()`, `loaded`, `folders()`: the plugins of all config roots and which are on |
 | `kernel.py` | `main`, `run`, the session (`session`, `start`), the turn (`answer`, `answered`, `busy`, `turn`) and the dispatch chain `attempt` → `handle` → `message` |
 | `commands.py` | `Command`, `list_commands`, `command`, `find`, `run` |
-| `ui.py` | `write` and `read`, the only way text goes out and comes in; `clear`, `terminal`, `COLORS` and `paint` |
+| `ui.py` | `write` and `read`, the only way text goes out and comes in; `fail`, `clear`, `terminal`, `COLORS` and `paint` |
 
 ## Local Contracts
 
@@ -74,7 +74,7 @@ The kernel. It knows the config hierarchy, loads extensions and dispatches; it d
 
 ### Colors
 
-- `ui.COLORS` maps a role to SGR codes: `primary` (default foreground) for main text, `highlight` (lavender `#b4befe`), `muted` (dim) for secondary text, `success` (the green of the palette below) and `error` (its red) for how something ended, `warning` (yellow) for what the user should look at while nothing has failed, `rule` (a gray of its own, not dimmed, since dimmed glyphs that touch show lighter spots where they meet) for lines, `userbg` (blue gray `#343946`) for the background of what the user types, `bar` (a gray background, since terminals do not dim a reversed cell) for a cell filled with a muted gray. Beside the roles it holds a palette of pastels, `red`, `orange`, `yellow`, `green`, `blue` and `purple` (Catppuccin Mocha, as the lavender is), for telling the parts of something apart, such as the words of a command; what a color means is said by a role, never by one of these. Extensions color text by role or from the palette, never with their own codes.
+- `ui.COLORS` maps a role to SGR codes: `primary` (default foreground) for main text, `highlight` (lavender `#b4befe`), `muted` (dim) for secondary text, `success` (the green of the palette below) and `error` (its red) for how something ended, `warning` (yellow) for what the user should look at while nothing has failed, `rule` (a gray of its own, not dimmed, since dimmed glyphs that touch show lighter spots where they meet) for lines, `userbg` (blue gray `#343946`) for the background of what the user types, `bar` (a gray background, since terminals do not dim a reversed cell) for a cell filled with a muted gray. Beside the roles it holds a palette of pastels, `red`, `orange`, `yellow`, `green`, `blue` and `purple` (Catppuccin Mocha, as the lavender is), for telling the parts of something apart, such as the words of a command; what a color means is said by a role, never by one of these. Extensions color text by role or from the palette, never with their own codes. The dict is the theme: whoever changes its values, any SGR codes, restyles everything painted from then on.
 - `ui.paint(text, color, bold=False)` wraps text in a role's color, and returns it plain when stdout is not a terminal. `color` may be SGR codes in place of a name, for a shade computed from a color of `COLORS`, as a glow is.
 
 ### Commands
@@ -84,7 +84,7 @@ The kernel. It knows the config hierarchy, loads extensions and dispatches; it d
 - `Command._extras` is free space for extensions and lives as long as the command, the whole process. Core never reads it.
 - A command gets its arguments as one string: in a session what was typed behind the name, from a shell the words joined by single spaces (`kernel.run`). One that takes several words splits it itself; nothing hands a command a list.
 - `commands.run(line)` accepts `name args`, `/name args` and `--name`. An unknown name raises. The command's return value is the process exit code in shell use: `None` or `0` for success.
-- A command that cannot do what was asked raises with the message the user should read; it writes no error itself. Whoever ran it writes `Error: <message>` and gives exit code 1: `kernel.attempt` in a session, `kernel.run` in a shell, `session.py` for a command sent to a session.
+- A command that cannot do what was asked raises with the message the user should read; it writes no error itself. Whoever ran it tells the user with `ui.fail(error)`, which writes `Error: <message>` to stderr, and gives exit code 1: `kernel.attempt` in a session, `kernel.run` in a shell. `session.py` answers a command sent to a session with the same text, which is for whoever sent it.
 
 ## Work Guidance
 

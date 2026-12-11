@@ -1,3 +1,3 @@
 """The kernel of A0 Lite."""
 
-VERSION = "0.3.3"  # the only place the version is written
+VERSION = "0.4.0"  # the only place the version is written

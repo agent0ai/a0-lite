@@ -48,23 +48,28 @@ def version() -> str:
     return core.VERSION
 
 
-@after("core.kernel.start")
-def header(call: Call) -> None:
-    if not sys.stdin.isatty():
-        return
+@extensible
+def rows() -> dict[str, str]:
+    """What the header says under the name, by label, each value in its colors. Extensions add theirs to the result."""
     saved, roots = config.closest(), shown()  # the config root settings are saved to is in bold
-    ui.write()
-    ui.write(ui.paint("ΛGENT ZERO", "highlight", bold=True) + ui.paint(" lite", "highlight") + ui.paint(f" v{version()}", "muted"))
     files = [short(file) for file in reversed(context.files())]
     own = paths.personal(Path.cwd()).is_dir() or (Path.cwd() / ".a0lite").is_dir()
     hint = "" if own else "\n" + ui.paint("Run /init to give this folder a custom config", "muted")
     builtin = sum(skill.path.is_relative_to(paths.ROOT) for skill in skills.skills.values())
-    rows = {
+    return {
         "CWD": ui.paint(short(Path.cwd()), "muted") + ("" if all(map(paths.trust, paths.projects())) else "\n" + ui.paint("▲ ", "warning") + ui.paint(UNTRUSTED, "muted")),
         "Configs": ui.paint(", ", "muted").join(ui.paint(name(root), *(("primary", True) if root == saved else ("muted",))) for root in roots) + hint,
         "Context": ui.paint(", ".join(files) or "none", "muted"),
         "Skills": ui.paint(f"{builtin} built-in, {len(skills.skills) - builtin} custom", "muted"),
     }
-    for label, value in rows.items():
+
+
+@after("core.kernel.start")
+def header(call: Call) -> None:
+    if not sys.stdin.isatty():
+        return
+    ui.write()
+    ui.write(ui.paint("ΛGENT ZERO", "highlight", bold=True) + ui.paint(" lite", "highlight") + ui.paint(f" v{version()}", "muted"))
+    for label, value in rows().items():
         ui.write(ui.paint(f"{label}: ", "primary") + value)
     ui.write(ui.paint("Run /info for more information", "muted"))

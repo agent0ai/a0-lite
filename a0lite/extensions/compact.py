@@ -30,7 +30,9 @@ def prompt() -> str:
     return config.prompt("compaction")
 
 
+@extensible
 def estimate(messages: list[dict]) -> int:
+    """Tokens these messages take, about."""
     text = re.sub(r'"data:[^"]*"', "", json.dumps(llm.plain(messages), ensure_ascii=False))  # without the bytes of images
     return len(text) // 4  # about four characters to a token
 

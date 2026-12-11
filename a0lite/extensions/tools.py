@@ -104,6 +104,12 @@ def finish(step: Step, ok: bool | None) -> None:
 
 
 @extensible
+async def invoke(tool: Tool, arguments: dict[str, Any]) -> str | Result:
+    """Call a tool with the arguments the model gave. An extension asks first, changes them, or answers in its place."""
+    return await tool.run(**arguments)
+
+
+@extensible
 async def run(call: dict) -> str:
     """Run one tool call of the model as a step; the result as text, also when it failed.
 
@@ -115,7 +121,7 @@ async def run(call: dict) -> str:
             raise LookupError(f"Unknown tool {name!r}. The tools are: {', '.join(tools)}")
         arguments = json.loads(call["function"]["arguments"] or "{}")
         step = start(title(name, arguments), name)
-        result = await tools[name].run(**arguments)
+        result = await invoke(tools[name], arguments)
     except asyncio.CancelledError as e:
         result = Result("\n".join([*filter(None, e.args), INTERRUPTED]), False)
     except Exception as e:

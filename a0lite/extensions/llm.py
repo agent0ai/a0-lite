@@ -185,6 +185,13 @@ def waiting(error: Exception) -> None:
     ui.write(ui.paint(f"{error}. Trying again until it answers; Esc stops.", "muted"))
 
 
+@extensible
+def pace(error: Exception, tries: int, since: float) -> float:
+    """Seconds until the next try, behind `tries` failures in a row, the first `since` seconds ago: none at first,
+    then as WAITS says. An extension that raises the error gives up."""
+    return next(wait for after, wait in reversed(WAITS) if since >= after) if tries > 1 else 0
+
+
 async def patient(send, provider: Provider, model: str, messages: list[dict], on_text, tools) -> dict:
     """`send`, tried again while the provider is unavailable: at once, then at the pace of WAITS, without an end.
 
@@ -200,9 +207,7 @@ async def patient(send, provider: Provider, model: str, messages: list[dict], on
             tries += 1
             if tries == 2:
                 waiting(e)
-            if tries > 1:
-                since = time.monotonic() - began
-                await asyncio.sleep(next(wait for after, wait in reversed(WAITS) if since >= after))
+            await asyncio.sleep(pace(e, tries, time.monotonic() - began))
 
 
 APIS = {"chat": chat_completions}  # Provider.api -> async (provider, model, messages, on_text, tools) -> the assistant's message

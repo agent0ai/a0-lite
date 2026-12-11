@@ -8,7 +8,7 @@ import re
 from functools import lru_cache
 
 from core import ui
-from core.extensions import Call, before, extensible
+from core.extensions import Call, after, before, extensible
 
 from . import input as box
 
@@ -38,7 +38,7 @@ def inline(text: str) -> str:
         if strong or strong_too:
             return each(strong or strong_too, "primary", bold=True)
         if slanted:
-            return each(slanted, "primary").replace(f"\x1b[{ui.COLORS['primary']}m", "\x1b[3m")  # italic
+            return each(slanted, "3")  # italic
         return f"{label} {each(f'({address})', 'muted')}"
 
     return INLINE.sub(styled, text)
@@ -119,6 +119,12 @@ def render(text: str, width: int) -> tuple[str, ...]:
         else:
             out += wrapped(inline(line), width)
     return tuple(out)
+
+
+@after("core.ui.clear")
+def cleared(call: Call) -> None:
+    """What is drawn again is rendered again, in the colors as they are then."""
+    render.__wrapped__.cache_clear()
 
 
 @before("extensions.input.layout")

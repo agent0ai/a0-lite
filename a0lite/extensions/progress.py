@@ -72,7 +72,8 @@ def tint(step: Step, text: str) -> str:
 
 def lit(color: str, light: float) -> str:
     """The SGR codes of a color of `ui.COLORS`, moved toward white by `light`, 0 to 1."""
-    return "38;2;" + ";".join(str(round(part + (255 - part) * light)) for part in map(int, ui.COLORS[color].split(";")[2:]))
+    kind, _, parts = ui.COLORS[color].partition(";2;")  # only a color given as red, green and blue can be moved
+    return f"{kind};2;" + ";".join(str(round(int(part) + (255 - int(part)) * light)) for part in parts.split(";")) if parts else kind
 
 
 @extensible

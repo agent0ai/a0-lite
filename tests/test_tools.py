@@ -149,6 +149,19 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         result = await self.tools.run({"function": {"name": "much", "arguments": ""}})
         self.assertRegex(result, r"^a{%d}\n\[.*shortened.*\]\nb{%d}$" % (self.tools.LIMIT // 2, self.tools.LIMIT // 2))
 
+    async def test_an_extension_stands_between_the_model_and_a_tool(self):
+        @self.tools.tool("write", "Write", {"type": "object", "properties": {}})
+        async def write(path: str) -> str:
+            return f"wrote {path}"
+
+        @extensions.before("extensions.tools.invoke")
+        def guard(call):
+            if call.args[1]["path"] == "/":
+                raise PermissionError(f"{call.args[0].name} may not go there")
+
+        run = lambda path: self.tools.run({"function": {"name": "write", "arguments": json.dumps({"path": path})}})
+        self.assertEqual((await run("/"), await run("/tmp")), ("Error: write may not go there", "wrote /tmp"))
+
     async def test_terminal_keeps_its_session_and_hands_control_back(self):
         async def run(**arguments) -> str:
             result = await self.terminal.terminal(**arguments)
