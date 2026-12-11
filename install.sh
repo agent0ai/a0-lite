@@ -1,11 +1,13 @@
 #!/bin/sh
-# A0 Lite installer and updater: copy A0 Lite into ~/.a0lite/app -> uv -> portable Python and venv -> `a0lite` command, and `a0` when that name is free.
+# A0 Lite installer and updater: copy A0 Lite into ~/.a0lite/app -> uv -> portable Python and venv -> `a0lite` command where the shell finds it, and `a0` when that name is free.
 # The copy comes from the folder this script sits in when that is A0 Lite, otherwise from the latest release on GitHub, or the one A0LITE_VERSION names.
 # An installation that is there is replaced; its virtual environment stays and is brought up to date.
 set -eu
 
 A0LITE_HOME="${A0LITE_HOME:-$HOME/.a0lite}"
 BIN="${A0LITE_BIN:-$HOME/.local/bin}"
+onpath() { case ":$PATH:" in *":$1:"*) ;; *) false ;; esac; }
+[ -n "${A0LITE_BIN:-}" ] || onpath "$BIN" || ! onpath /usr/local/bin || [ ! -w /usr/local/bin ] || BIN=/usr/local/bin  # where the shell finds the command at once
 REPO="${A0LITE_REPO:-https://github.com/agent0ai/a0lite}"
 APP="$A0LITE_HOME/app"
 
@@ -44,6 +46,6 @@ chmod +x "$BIN/a0lite"
 [ -e "$BIN/a0" ] || command -v a0 >/dev/null || ln -s a0lite "$BIN/a0"  # the short name goes to whoever installs first
 
 echo "A0 Lite installed in $A0LITE_HOME"
-case ":$PATH:" in *":$BIN:"*) ;; *) echo "Add '$BIN' to your PATH to use 'a0lite' or call '$BIN/a0lite'." ;; esac
 [ "$(readlink "$BIN/a0" 2>/dev/null)" = a0lite ] && NAME=a0 || NAME=a0lite  # the short name, when it is ours
+onpath "$BIN" || { echo "Add '$BIN' to your PATH to run it as '$NAME'."; NAME="$BIN/$NAME"; }  # until then the full path works
 echo "Run with command: $NAME"
