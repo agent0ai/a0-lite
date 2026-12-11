@@ -6,7 +6,6 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 import threading
 import time
 import urllib.request
@@ -105,7 +104,7 @@ async def update() -> None:
     if not newer(found):
         return ui.write(f"A0 Lite v{core.VERSION} is up to date")
     if kind() == "pypi":  # whatever manages that environment installs there
-        return ui.write(f"{title(found)}. Install it with what installed A0 Lite, such as: {sys.executable} -m pip install -U a0lite")
+        return ui.write(f"{title(found)}. Install it with what installed A0 Lite: uv tool upgrade a0lite, or pip install -U a0lite")
     ui.write(f"Updating A0 Lite v{core.VERSION} -> v{found['version']}...")
     await install(found["version"])
     ui.write(f"A0 Lite v{found['version']} is installed")

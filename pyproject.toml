@@ -7,6 +7,10 @@ license = "MIT"
 requires-python = ">=3.12"
 dependencies = []
 
+[project.urls]
+Homepage = "https://agent-zero.ai"
+Repository = "https://github.com/agent0ai/a0lite"
+
 [project.scripts]
 a0lite = "a0lite.__main__:main"
 a0 = "a0lite.__main__:main"

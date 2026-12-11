@@ -4,6 +4,7 @@ name: Release
 # A version that is not three numbers, as 1.2.3, fails the run; one that is not higher releases nothing.
 # The version is written in a0lite/core/__init__.py only; release.json of the repository goes out with it, the version and the date added.
 # The notes are the commit messages since the release before.
+# The job pypi then publishes the package a0lite to PyPI by trusted publishing: PyPI trusts this workflow in the environment pypi, no token.
 
 on:
   push:
@@ -19,6 +20,8 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-24.04
+    outputs:
+      new: ${{ steps.version.outputs.new }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -52,3 +55,17 @@ jobs:
           before="$(git describe --tags --abbrev=0 2>/dev/null || true)"
           git log --format='- %s' ${before:+"$before.."}HEAD > out/notes.md
           gh release create "v$VERSION" out/release.json --target "$GITHUB_SHA" --title "v$VERSION" --notes-file out/notes.md
+
+  pypi:
+    needs: release
+    if: needs.release.outputs.new
+    runs-on: ubuntu-24.04
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v6
+      - run: uv build
+      - run: uv publish --check-url https://pypi.org/simple/

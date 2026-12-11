@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/banner.svg" alt="Agent Zero Lite" width="100%">
+  <img src="https://raw.githubusercontent.com/agent0ai/a0lite/main/assets/banner.svg" alt="Agent Zero Lite" width="100%">
 </p>
 
 <p align="center">
@@ -31,12 +31,12 @@ The extension system, plugins and code execution of Agent Zero, rebuilt as the s
 - **Zero telemetry.**
 
 </td>
-    <td valign="middle" align="center" width="40%"><img src="assets/idle-ram.png" alt="Idle RAM: A0 Lite 27 MiB, Codex CLI 120 MiB, Claude Code 143 MiB, Pi Agent 118 MiB" width="100%"></td>
+    <td valign="middle" align="center" width="40%"><img src="https://raw.githubusercontent.com/agent0ai/a0lite/main/assets/idle-ram.png" alt="Idle RAM: A0 Lite 27 MiB, Codex CLI 120 MiB, Claude Code 143 MiB, Pi Agent 118 MiB" width="100%"></td>
   </tr>
 </table>
 
 <p align="center">
-  <img src="assets/session.png" alt="A0 Lite building and checking a small site in the terminal" width="100%">
+  <img src="https://raw.githubusercontent.com/agent0ai/a0lite/main/assets/session.png" alt="A0 Lite building and checking a small site in the terminal" width="100%">
 </p>
 
 ## Install
@@ -45,7 +45,14 @@ The extension system, plugins and code execution of Agent Zero, rebuilt as the s
 curl -LsSf https://a0lite.agent-zero.ai/install.sh | sh
 ```
 
-Then run `a0`.
+Then run `a0` or `a0lite`.
+
+Or from PyPI, with Python 3.12 or newer:
+
+```sh
+uv tool install a0lite
+pip install a0lite
+```
 
 > [!NOTE]
 > Plugins are not mutually compatible between Agent Zero and Agent Zero Lite. They are too different to unify in all areas.
@@ -94,8 +101,8 @@ Then run `a0`.
     <td valign="top"><p>The landing page Pi built from the same prompt.</p></td>
   </tr>
   <tr>
-    <td align="center"><img src="assets/landing-a0lite.png" alt="The landing page A0 Lite built" width="100%"></td>
-    <td align="center"><img src="assets/landing-pi.png" alt="The landing page Pi built" width="100%"></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/agent0ai/a0lite/main/assets/landing-a0lite.png" alt="The landing page A0 Lite built" width="100%"></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/agent0ai/a0lite/main/assets/landing-pi.png" alt="The landing page Pi built" width="100%"></td>
   </tr>
   <tr>
     <td valign="top"><h3>No MCP</h3><p>A skill and a shell command do the same job.</p></td>
