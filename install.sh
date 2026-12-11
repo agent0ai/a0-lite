@@ -6,7 +6,7 @@ set -eu
 
 A0LITE_HOME="${A0LITE_HOME:-$HOME/.a0lite}"
 BIN="${A0LITE_BIN:-$HOME/.local/bin}"
-REPO="${A0LITE_REPO:-https://github.com/agent0ai/a0-lite}"
+REPO="${A0LITE_REPO:-https://github.com/agent0ai/a0lite}"
 APP="$A0LITE_HOME/app"
 
 SOURCE="$(cd "$(dirname "$0")" && pwd)"

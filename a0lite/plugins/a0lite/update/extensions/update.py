@@ -18,8 +18,8 @@ from core.extensions import Call, after, extensible
 from extensions import chat, commands, plugins
 from extensions.input import Box, asking, run
 
-REPO = "https://github.com/agent0ai/a0-lite"
-RAW = "https://raw.githubusercontent.com/agent0ai/a0-lite"
+REPO = "https://github.com/agent0ai/a0lite"
+RAW = "https://raw.githubusercontent.com/agent0ai/a0lite"
 PYPI = "https://pypi.org/pypi/a0lite/json"
 EVERY = 24 * 3600  # seconds between two looks for a newer version
 MODES = ("ask", "auto", "off")  # at a start: offer the update, install it, or do not look
