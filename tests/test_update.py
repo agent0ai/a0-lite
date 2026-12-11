@@ -1,5 +1,6 @@
-"""Updates: what a look finds is kept for the next start, offered there, and installed on request."""
+"""Updates: a session says above its input box that there is one, and it is installed on request."""
 
+import asyncio
 import json
 import os
 import sys
@@ -43,13 +44,13 @@ class UpdateTest(unittest.IsolatedAsyncioTestCase):
             await self.update.manage("check")
         self.assertEqual(self.update.mode(), "off")
         self.kind = "script"
-        self.assertEqual(self.update.mode(), "ask")
+        self.assertEqual(self.update.mode(), "on")
         await self.update.manage("check")
-        self.assertIn("A0 Lite update available: v1.0.2 -> v1.6.3\nInstall it with:", self.written[-1])
-        self.assertEqual(self.update.state()["release"], {"version": "1.6.3"})  # kept for the next start
-        self.release = {"version": "1.7.0", "notice": "Read this"}  # released since: the update looks again
+        self.assertEqual(self.written, ["Checking for updates...", "A0 Lite update available: v1.0.2 -> v1.6.3", f"Install it with: {paths.COMMAND} update -y"])
+        self.release = {"version": "1.7.0", "notice": "Read this"}
         await self.update.manage("-y")
-        self.assertEqual((self.installed, self.written[-1]), (["1.7.0"], "A0 Lite v1.7.0 is installed"))
+        self.assertEqual(self.written[-3:], ["A0 Lite update available: v1.0.2 -> v1.7.0\nRead this", "Updating to v1.7.0...", "A0 Lite v1.7.0 is installed"])
+        self.assertEqual(self.installed, ["1.7.0"])
         self.release = {"version": "1.0.2"}
         await self.update.manage("-y")
         self.assertEqual((self.installed, self.written[-1]), (["1.7.0"], "A0 Lite v1.0.2 is up to date"))
@@ -57,10 +58,12 @@ class UpdateTest(unittest.IsolatedAsyncioTestCase):
         self.release = {"version": "2.0"}
         await self.update.manage("-y")
         self.assertIn("pip install -U a0lite", self.written[-1])
-        await self.update.manage("auto")
-        self.assertEqual((self.update.mode(), json.loads((paths.personal() / "config.json").read_text())), ("auto", {"update": "auto"}))
+        await self.update.manage("off")
+        self.assertEqual((self.update.mode(), json.loads((paths.personal() / "config.json").read_text())), ("off", {"update": "off"}))
 
-    async def test_start_offers_what_the_last_look_found_unless_skipped_or_off(self):
+    async def test_session_says_above_its_box_that_there_is_an_update_until_f8_and_the_command_asks(self):
+        import extensions.input as box
+
         asked = []
 
         async def answer(call):
@@ -69,18 +72,22 @@ class UpdateTest(unittest.IsolatedAsyncioTestCase):
 
         extensions.before("extensions.input.run")(answer)
         extensions.before("extensions.input.asking")(lambda call: setattr(call, "result", True))
-        self.update.note(release=self.release, checked=9e12)  # looked just now: the start does not look again
-        self.answers = [self.update.LATER, self.update.SKIP, self.update.UPDATE, self.update.OFF]
-        await self.update.started(None)
-        self.assertEqual(asked, ["\x1b[1mA0 Lite update available: v1.0.2 -> v1.6.3\n\x1b[1mUpdate now?"])
-        await self.update.started(None)  # skipped from here on
-        await self.update.started(None)
-        self.assertEqual((len(asked), self.installed), (2, []))
-        self.release = {"version": "1.7.0"}
-        self.update.note(release={"version": "1.6.9"})  # a newer one is offered again
-        await self.update.started(None)
-        self.assertEqual((len(asked), self.installed), (3, ["1.7.0"]))  # installed is what the look at that moment finds
-        await self.update.started(None)
-        self.assertEqual((len(asked), self.update.mode()), (4, "off"))
-        await self.update.started(None)
-        self.assertEqual(len(asked), 4)
+        seen = mock.Mock(return_value=False)
+        box.on("f8")(seen)  # someone else who listens to the key
+        self.update.started(None)
+        self.update.started(None)  # one look for a process
+        looking = self.update.looking
+        await looking
+        self.assertEqual(box.notes(), ["▲\x1b[2m Update available: v1.0.2 -> v1.6.3, run /update (F8 dismiss)"])
+        box.press(box.Box(), "f8")
+        self.assertEqual((box.notes(), seen.call_count, self.update.looking), ([], 1, looking))
+        self.answers = [self.update.LATER, self.update.UPDATE]
+        await self.update.manage("")
+        self.assertEqual((asked, self.installed), (["Update now?"], []))
+        self.assertEqual(self.written[-1], "A0 Lite update available: v1.0.2 -> v1.6.3")
+        await self.update.manage("")
+        self.assertEqual((self.installed, self.written[-1]), (["1.6.3"], "A0 Lite v1.6.3 is installed"))
+        self.update.looking = None
+        await self.update.manage("off")  # no look from here on
+        self.update.started(None)
+        self.assertIsNone(self.update.looking)

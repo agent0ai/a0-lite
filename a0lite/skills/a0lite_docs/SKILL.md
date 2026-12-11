@@ -39,7 +39,7 @@ It runs inside this very session, which `$A0LITE_SESSION` names, and prints what
 | `cwd`, `cwd <path>` | The working directory of the session, or move the session to another one: A0 Lite reloads there, this chat goes on, and you are told the instructions that apply in the new place |
 | `message [--queue] <text>` | Send a message into this conversation from outside, see "Messages from outside" below |
 | `sessions` | Ids of the running sessions |
-| `update check`, `update -y` | Whether a newer A0 Lite is released; install it and restart into it, this chat goes on. `update ask \| auto \| off` sets what a start does: offer the update, install it, or not look. Update only when the user asks for it |
+| `update check`, `update -y` | Whether a newer A0 Lite is released; install it and restart into it, this chat goes on. `update on \| off` sets whether a start looks for one. Update only when the user asks for it |
 | `wait <minutes>` | End your turn after it: you are asked to go on when the minutes are over. For something that runs long |
 | `goal finish`, `goal fail`, `goal pause` | Rest the goal the user gave you: done and checked, impossible, or you need the user. `goal` shows it |
 | `reload` | Restart A0 Lite so that changed extensions, skills and prompts are loaded. This chat goes on: the call returns a note that it was reloaded, your shell sessions are reset, and you continue your turn |
