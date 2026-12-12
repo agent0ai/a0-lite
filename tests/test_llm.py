@@ -23,6 +23,7 @@ class Model(BaseHTTPRequestHandler):
     """A chat-completions endpoint that streams the last message back in two pieces."""
 
     down = 0  # requests it still answers with 503
+    empty = 0  # requests it still answers with nothing
 
     def do_GET(self):
         self.answer(json.dumps({"data": [{"id": "b"}, {"id": "a"}]}))
@@ -34,6 +35,9 @@ class Model(BaseHTTPRequestHandler):
         if Model.down:
             Model.down -= 1
             return self.answer("overloaded", 503)
+        if Model.empty:
+            Model.empty -= 1
+            return self.answer("data: [DONE]\n\n")
         Model.sent, text = body["messages"], body["messages"][-1]["content"]
         pieces = [{"choices": [{"delta": {"content": part}}]} for part in (text[:2], text[2:])]
         self.answer("".join(f"data: {json.dumps(piece)}\n\n" for piece in pieces) + "data: [DONE]\n\n")
@@ -260,6 +264,15 @@ class LlmTest(unittest.TestCase):
         with mock.patch.object(self.llm, "WAITS", ((0, 0.01),)):
             reply = asyncio.run(self.llm.complete([{"role": "user", "content": "hello"}]))
         self.assertEqual((reply["content"], Model.down, said), ("hello", 0, ["test answered 503: overloaded"]))
+        from plugins.a0lite.heal.extensions.heal import EMPTY
+
+        Model.empty, asked = 1, [{"role": "user", "content": "hello"}]  # an empty reply: asked for again as it was
+        self.assertEqual(asyncio.run(self.llm.complete(asked))["content"], "hello")
+        Model.empty = 2  # empty again: asked with a notice behind the conversation, which stays as it was
+        self.assertEqual((asyncio.run(self.llm.complete(asked))["content"], len(asked)), (EMPTY, 1))
+        Model.empty = 3
+        with self.assertRaisesRegex(RuntimeError, "three empty replies"):
+            asyncio.run(self.llm.complete(asked))
 
     def test_chatgpt_subscription_signs_requests_renews_its_token_and_sends_reasoning_back(self):
         import plugins.a0lite.codex.extensions.codex as codex

@@ -122,7 +122,7 @@ Binding for every change. Update this list as the project learns; never weaken i
 | `a0lite/extensions/` | Bundled extensions, what A0 Lite always does: input box, chats, models, the agent, its tools, sessions, trust, plugin management, commands |
 | `a0lite/skills/` | Built-in skills: `a0lite_docs`, what the agent reads to control and extend A0 Lite |
 | `a0lite/prompts/` | `system.md`, the base of the system prompt, `compaction.md`, the request for a summary, `compaction-summary.md`, what goes around the summary, `compaction-continue.md`, what tells the model to go on after a compaction between tool calls, `steer.md`, what goes around a message that joins a running turn, `tools.md`, how a model without function calling is told to call tools, `terminal.md`, the description of the `terminal` tool, and `skills.md`, `context.md`, `cwd.md` and `date.md`, the sections of the system prompt of these names |
-| `a0lite/plugins/` | The plugin contract and the bundled plugins in `plugins/a0lite/`: `acp`, `anthropic`, `codex`, `gemini`, `goal`, `transcript`, `image`, `update`, `tips` |
+| `a0lite/plugins/` | The plugin contract and the bundled plugins in `plugins/a0lite/`: `acp`, `anthropic`, `codex`, `gemini`, `goal`, `transcript`, `image`, `heal`, `update`, `tips` |
 | `a0lite/config.json` | The bundled config, the furthest level of the hierarchy: provider presets |
 | `tests/` | Kernel contract tests, standard library only |
 | `assets/` | Pictures the README shows |

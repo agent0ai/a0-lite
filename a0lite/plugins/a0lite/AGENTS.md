@@ -15,6 +15,7 @@ The plugins A0 Lite ships with, under the author `a0lite`: features that work li
 | `goal` | `goal.py`, and `prompts/goal.md` | `/goal`: an objective the agent is asked about after every turn until it rests |
 | `transcript` | `transcript.py` | `/transcript`: the whole conversation with tool calls and results |
 | `image` | `image.py`, `refused.py`, and `prompts/image.md` | `/image`: show the model an image file; images a model refuses are taken out of the conversation |
+| `heal` | `heal.py` | Replies a model gets wrong, asked for again: an empty reply |
 | `update` | `update.py` | `/update`: a newer A0 Lite is looked for in the background of a session, announced above the input box and installed |
 | `tips` | `tips.py`, and `tips.txt` | `/tips`: a tip under the line of a running answer |
 
@@ -98,6 +99,11 @@ The plugins A0 Lite ships with, under the author `a0lite`: features that work li
 - Each image is replaced where it was by the text `REMOVED`, which tells the model that the image is gone and that it should load no more. Nothing else is added to the conversation.
 - When the request is answered, the user reads how many messages lost their images, and a chat that is on disk gets the conversation without them (`agent.restart`, which keeps the file with them beside it as `messages.<n>.jsonl`).
 - A request that is refused without any image as well was not refused for the images: they are put back and the first error is raised. So are they when the retry is interrupted or the provider cannot be reached. At most two further requests are sent, which matters where a provider limits failed requests per minute.
+
+### Heal (`heal/extensions/heal.py`)
+
+- The one place for what repairs a reply so a turn goes on. Each fault has its own `@after` of `llm.complete`, which counts its tries itself, within the one request.
+- Empty replies (`answered`): a reply with neither text nor a tool call (`empty`), as a request that stalled returns, would end the turn as done. It is asked for again as it was; when that comes empty too, once more with `EMPTY` as a user message behind the conversation, which goes with that request only and is not kept; a third empty reply raises `The model sent three empty replies in a row.`
 
 ### Update (`update/extensions/update.py`)
 
