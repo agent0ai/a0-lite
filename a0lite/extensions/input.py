@@ -329,7 +329,7 @@ def press(box: Box, key: str) -> None:
         insert(box, "\n")
     elif key == "tab" and menu:
         box.edit(start, len(box.text), menu[pick or 0][0])
-    elif key == "enter" and (box.text.strip() if box.choices is None else menu):
+    elif key == "enter" and (box.text.strip() or box.label if box.choices is None else menu):
         box.result = box.text if pick is None else box.text[:start] + menu[pick][0]
         box.edit(0, len(box.text), box.result)
         box.done = True

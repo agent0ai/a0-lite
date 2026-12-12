@@ -11,38 +11,52 @@ from . import agent, llm
 from .input import Box, asking, draw, run
 from .statusline import Item
 
+LABELS = {"url": "API URL", "key": "API key"}  # what the provider dialog calls a field; any other by its name
+PLACES = {"first": -1, "last": 1}  # the group of the provider list a `placement` stands for
 TYPED = "Not listed, use as typed"  # the description of the id as typed in the model dialog
 
 
-def choice(label: str, choices: list[tuple[str, str]], current: str | None) -> Box:
-    """A dialog over choices in alphabetical order that opens with the current one highlighted."""
-    choices = sorted(choices, key=lambda entry: entry[0].lower())
+def choice(label: str, choices: list[tuple[str, str]], current: str | None, groups: dict[str, int] = {}) -> Box:
+    """A dialog over choices in alphabetical order, group by group where some have one, that opens with the current one highlighted."""
+    choices = sorted(choices, key=lambda entry: (groups.get(entry[0], 0), entry[0].lower()))
     texts = [text for text, _ in choices]
     return Box(label=label, choices=choices, pick=texts.index(current) if current in texts else None)
 
 
+async def enter(provider: llm.Provider, field: str) -> bool:
+    """Ask for one field of a provider; False when left. A `$NAME` value is a secret, kept in `.env`; any other is edited and saved."""
+    value, label = getattr(provider, field), f"{LABELS.get(field, field)} for {provider.title}"
+    if not value.startswith("$"):
+        answer = await run(Box(value, label=label, cursor=len(value)))
+        if answer is not None:
+            config.save({"providers": {provider.name: {field: answer.strip()}}})
+        return answer is not None
+    variable, answer = value[1:], "change"
+    if os.environ.get(variable):
+        choices = [("use", "Keep the value that is set"), ("change", "Enter another value")]
+        answer = await run(Box(label=f"{variable} is set", choices=choices))
+    if answer == "change":
+        answer = await run(Box(label=label, secret=True))
+        if answer is not None:  # nothing entered is no key, for a provider that needs none
+            config.set_env(variable, answer.strip())
+    return answer is not None
+
+
 @extensible
 async def choose_provider() -> str | None:
-    """Ask for a provider, listed by title, and, when it needs one, its API key; the provider's name, or None when left."""
+    """Ask for a provider, listed by title, then for the fields it asks for and its API key; the provider's name, or None when left."""
     known = llm.providers()
     names = {p.title: p.name for p in known.values()}
     choices = [(p.title, p.description or p.url) for p in known.values()]
     current = known.get(config.load().get("provider", ""))
-    if not (title := await run(choice("Provider", choices, current and current.title))):
+    groups = {p.title: PLACES.get(p.placement, 0) for p in known.values()}
+    if not (title := await run(choice("Provider", choices, current and current.title, groups))):
         return None
-    name = names[title]
-    if (key := known[name].key).startswith("$"):  # the key is an environment variable: use what is set, or ask for it
-        variable, answer = key[1:], "change"
-        if os.environ.get(variable):
-            choices = [("use", "Keep the key that is set"), ("change", "Enter another key")]
-            answer = await run(Box(label=f"{variable} is set", choices=choices))
-        if answer == "change":
-            answer = await run(Box(label=f"API key for {known[name].title}", secret=True))
-            if answer:
-                config.set_env(variable, answer.strip())
-        if not answer:
+    provider = known[names[title]]
+    for field in [*provider.ask, *(["key"] if provider.key.startswith("$") else [])]:
+        if not await enter(provider, field):
             return None
-    return name
+    return provider.name
 
 
 @extensible

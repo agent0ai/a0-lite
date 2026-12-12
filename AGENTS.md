@@ -107,7 +107,7 @@ Binding for every change. Update this list as the project learns; never weaken i
 13. One way to ask. An extension that needs something from the user (a choice from a list, a secret, a line of text) opens a dialog of `extensions/input.py`. It does not read the terminal itself or draw its own lists, so every question looks and behaves the same and a plugin can restyle them all at once.
 14. A process keeps its own settings. It reads the settings once, when it starts, and holds them in memory. A change applies to the process that made it and is saved to disk; every other running process keeps what it has until it starts again. Nothing reaches into the settings of another instance.
 15. Everyone owns its concepts. Layers run top to bottom: kernel, `core/`, `extensions/`, bundled plugins, third-party plugins. A concept lives whole in the module that owns it; no module holds one it does not own, and none that belongs further down. A module offers extensible places, such as rows above the input box; whoever fills one owns what it puts there.
-16. Nothing unused. What nothing uses goes: code, entries, settings, docs. Nothing is kept for later. The exception is a function that exists to be extended.
+16. Nothing unused. What nothing uses goes: code, entries, settings, docs. Nothing is kept for later. The exception is what exists to be extended or used by extensions and plugins: a function, an option, a value of a setting.
 17. One chat per process. A process holds one conversation, in its own memory. Whoever needs several starts a process for each, as ACP does, so a faulty plugin breaks one chat only.
 
 ## Architecture

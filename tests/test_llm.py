@@ -195,6 +195,23 @@ class LlmTest(unittest.TestCase):
         self.assertEqual(self.llm.providers()["far"].key, "$K")
         self.assertEqual(self.llm.providers()["openrouter"].key, "$OPENROUTER_API_KEY")  # a bundled preset
 
+    def test_provider_dialog_asks_for_the_fields_a_provider_names(self):
+        import extensions.model as model
+
+        boxes, answers = [], ["Ollama", "http://box:11434/v1", "Custom provider", "http://mine/v1", ""]
+        ask = mock.AsyncMock(side_effect=lambda box: boxes.append(box) or answers.pop(0))
+        self.config.save({"providers": {"zz": {"url": "u", "placement": "first"}}})
+        with mock.patch.object(model, "run", ask):
+            self.assertEqual(asyncio.run(model.choose_provider()), "ollama")  # no key: its `key` is empty
+            self.assertEqual([boxes[0].choices[at][0] for at in (0, 1, -1)], ["zz", "Agent Zero", "Custom provider"])  # placed
+            self.assertEqual((boxes[1].label, boxes[1].text), ("API URL for Ollama", "http://localhost:11434/v1"))
+            self.assertEqual(self.llm.providers()["ollama"].url, "http://box:11434/v1")  # saved, and shown next time
+            self.assertEqual(asyncio.run(model.choose_provider()), "custom")  # a secret left empty is no key
+        self.assertEqual((boxes[-1].secret, os.environ["CUSTOM_API_KEY"]), (True, ""))
+        self.assertEqual(json.loads((self.saved / "config.json").read_text())["providers"]["custom"], {"url": "http://mine/v1"})
+        with mock.patch.object(model, "run", mock.AsyncMock(side_effect=["Ollama", None])):
+            self.assertIsNone(asyncio.run(model.choose_provider()))  # left
+
     def test_settings_are_the_process_own_until_it_starts_again(self):
         mine = self.saved / "config.json"
         self.config.save({"model": "mine", "status": {"order": ["a"]}})

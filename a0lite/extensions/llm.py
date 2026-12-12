@@ -47,6 +47,8 @@ class Provider:
     headers: dict[str, str] = field(default_factory=dict)  # extra headers for every request
     title: str = ""  # the name shown to the user, such as OpenAI API
     description: str = ""  # what tells it apart from the others, in a few words
+    ask: list[str] = field(default_factory=list)  # fields the user is asked for when choosing it, such as `url`
+    placement: str | None = None  # `first` or `last`: listed before or after the other providers
     _extras: dict[str, Any] = field(default_factory=dict)  # free space for extensions
 
 
@@ -58,7 +60,7 @@ def providers() -> dict[str, Provider]:
         key = values.get("key", "$" + re.sub(r"\W", "_", name).upper() + "_API_KEY")
         extra = values.get("body", {}), values.get("headers", {})
         shown = values.get("title", name), values.get("description", "")
-        found[name] = Provider(name, values["url"], key, values.get("api", "chat"), *extra, *shown)
+        found[name] = Provider(name, values["url"], key, values.get("api", "chat"), *extra, *shown, values.get("ask", []), values.get("placement"))
     return found
 
 
